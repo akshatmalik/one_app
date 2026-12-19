@@ -22,12 +22,13 @@ import {
   awardQuarterKey, awardQuarterLabel,
   awardYearKey,
 } from '../hooks/useAwards';
+import { GameRewind } from './GameRewind';
+import { yearlyIds } from '../lib/rewind';
 import { parseLocalDate } from '../lib/calculations';
 import {
   buildWeekCategories,
   buildMonthCategories,
   buildQuarterCategories,
-  buildYearCategories,
 } from '../lib/award-categories';
 
 // ── Types ─────────────────────────────────────────────────────
@@ -99,7 +100,7 @@ const CATEGORY_COUNTS: Record<AwardPeriodType, number> = {
   week: 3,
   month: 7,
   quarter: 8,
-  year: 9,
+  year: yearlyIds.length,
 };
 
 // ── Helpers — period discovery ─────────────────────────────────
@@ -303,7 +304,7 @@ export function AwardsHub({
     for (const tier of (['week', 'month', 'quarter', 'year'] as AwardPeriodType[])) {
       result[tier] = allPeriods[tier].map(p => {
         const picks = getPicksForPeriod(tier, p.key);
-        return { ...p, assignedCount: Object.keys(picks).length };
+        return { ...p, assignedCount: tier === 'year' ? yearlyIds.filter(id => picks[id]).length : Object.keys(picks).length };
       });
     }
     return result;
@@ -370,11 +371,7 @@ export function AwardsHub({
         ceremonyTitle = `${label} Honours`;
         break;
       }
-      case 'year': {
-        categories = buildYearCategories(ag, rg, year, contextWinners);
-        ceremonyTitle = `The ${year} Gaming Ceremony`;
-        break;
-      }
+      case 'year': return null; // Annual votes use Game Rewind.
     }
 
     return {
@@ -416,6 +413,11 @@ export function AwardsHub({
 
   const showCeremony = !!(activePeriodKey && activePeriodEntry && ceremonyCategories);
   const ceremonyStyle = showCeremony ? TAB_STYLES[activePeriodEntry!.periodType] : null;
+
+  if (activePeriodEntry?.periodType === 'year') {
+    return <GameRewind games={rawGames} initialYear={activePeriodEntry.year}
+      onClose={initialPeriodKey ? onClose : handleBackToList} />;
+  }
 
   // ─── Single render tree — ceremony overlays the list ──────────
 

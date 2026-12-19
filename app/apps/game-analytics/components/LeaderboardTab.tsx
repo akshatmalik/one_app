@@ -28,8 +28,8 @@ function AwardStrip({ awards }: { awards?: GameAward[] }) {
   }
   if (!topTier) return null;
   const color = tierColor[topTier];
-  const count = awards.length;
-  const labels: Record<GameAward['periodType'], string> = { year: 'GOTY', quarter: 'GOTQ', month: 'GOTM', week: 'GOTW' };
+  const labels: Record<GameAward['periodType'], string> = { year: awards.some(a => a.periodType === 'year' && a.category === 'game_of_year') ? 'GOTY' : 'Annual', quarter: 'GOTQ', month: 'GOTM', week: 'GOTW' };
+  const count = topTier === 'year' && labels.year === 'GOTY' ? awards.filter(a => a.category === 'game_of_year').length : awards.length;
   return (
     <span
       className="text-[8px] px-1.5 py-0.5 rounded font-bold flex-shrink-0"

@@ -20,7 +20,7 @@ export function YearGameOfYearScreen({ data }: Props) {
         animate={{ opacity: 1 }}
         className="text-xs font-bold uppercase tracking-widest text-amber-400/60 mb-4"
       >
-        Game of {data.year}
+        Most played in {data.year}
       </motion.div>
 
       {/* Crown */}
@@ -30,7 +30,7 @@ export function YearGameOfYearScreen({ data }: Props) {
         transition={{ delay: 0.15, type: 'spring' }}
         className="text-6xl mb-4"
       >
-        👑
+        ⏱️
       </motion.div>
 
       {/* Thumbnail */}

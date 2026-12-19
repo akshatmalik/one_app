@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { categories } from '../lib/rewind';
 import { ShareButton } from './ShareButton';
 import { Game } from '../lib/types';
 import { YearInReviewFullData } from '../lib/calculations';
@@ -31,12 +32,13 @@ interface YearStoryModeProps {
   data: YearInReviewFullData;
   allGames: Game[];
   onClose: () => void;
+  onAwards?: () => void;
   yearTitle?: string;
   chapterTitles?: Record<string, string>;
   updateGame?: (id: string, updates: Partial<Game>) => Promise<Game>;
 }
 
-export function YearStoryMode({ data, allGames, onClose, yearTitle, chapterTitles, updateGame }: YearStoryModeProps) {
+export function YearStoryMode({ data, allGames, onClose, onAwards, yearTitle, chapterTitles, updateGame }: YearStoryModeProps) {
   const [currentScreen, setCurrentScreen] = useState(0);
   const screenCaptureRef = useRef<HTMLDivElement>(null);
   const [direction, setDirection] = useState(0);
@@ -66,25 +68,13 @@ export function YearStoryMode({ data, allGames, onClose, yearTitle, chapterTitle
   const { getPicksForPeriod } = useAwards(allGames, updateGame || (async (id: string) => allGames.find(g => g.id === id) as Game));
   const yearPicks = useMemo(() => getPicksForPeriod('year', yearAwardKey), [getPicksForPeriod, yearAwardKey]);
 
-  const YEAR_CATEGORIES = [
-    { id: 'game_of_year', label: 'Game of the Year', icon: '🏆' },
-    { id: 'soulmate', label: 'The Soulmate', icon: '💛' },
-    { id: 'biggest_surprise', label: 'Biggest Surprise', icon: '😮' },
-    { id: 'endurance', label: 'The Endurance Award', icon: '⏳' },
-    { id: 'best_investment', label: 'Best Investment', icon: '💰' },
-    { id: 'session_of_year', label: 'Session of the Year', icon: '⚡' },
-    { id: 'one_that_got_away', label: 'The One That Got Away', icon: '👻' },
-    { id: 'legacy', label: 'The Legacy', icon: '🌟' },
-    { id: 'ai_choice', label: 'AI Choice Award', icon: '🤖' },
-  ];
-
   const awardPickInfos: AwardPickInfo[] = useMemo(() => {
-    return YEAR_CATEGORIES.map(cat => {
+    return categories(data).map(cat => {
       const pickedGameId = yearPicks[cat.id];
       const pickedGame = pickedGameId ? allGames.find(g => g.id === pickedGameId) : undefined;
-      return { categoryId: cat.id, categoryLabel: cat.label, categoryIcon: cat.icon, gameId: pickedGame?.id, gameName: pickedGame?.name, gameThumbnail: pickedGame?.thumbnail };
+      return { categoryId: cat.id, categoryLabel: pickedGame?.awards?.find(a => a.periodKey === yearAwardKey && a.category === cat.id)?.categoryLabel || cat.label, categoryIcon: cat.icon, gameId: pickedGame?.id, gameName: pickedGame?.name, gameThumbnail: pickedGame?.thumbnail };
     });
-  }, [yearPicks, allGames]);
+  }, [yearPicks, allGames, data, yearAwardKey]);
 
   // Load AI
   useEffect(() => {
@@ -132,8 +122,8 @@ export function YearStoryMode({ data, allGames, onClose, yearTitle, chapterTitle
         periodType="year"
         periodLabel={`${data.year} Awards`}
         picks={awardPickInfos}
-        totalCategories={9}
-        onOpenAwardsHub={() => setShowAwardsHub(true)}
+        totalCategories={awardPickInfos.length}
+        onOpenAwardsHub={onAwards ?? (() => setShowAwardsHub(true))}
       />
     ) : null,
     <YearAIBlurbScreen key="ai-closing" blurb={aiBlurbs['year-closing']?.text || null} type="year-closing" isLoading={isLoadingAI && !aiBlurbs['year-closing']} year={data.year} />,

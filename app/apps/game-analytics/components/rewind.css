@@ -1,0 +1,34 @@
+.rewind {
+  --gold: #ffda91;
+  width: 100vw; max-width: none; height: 100dvh; max-height: none;
+  margin: 0; border: 0; padding: 0; color: #fbf8ff; color-scheme: dark;
+  background: radial-gradient(ellipse at 45% -25%, #402d64, transparent 64%), #0c0c16;
+  overscroll-behavior: contain; overflow-y: auto; overflow-wrap: anywhere;
+}
+.rewind .rw-panel {
+  padding: 1.1rem; background: #ffffff07; border: 1px solid #ffffff15;
+  border-radius: 1.2rem;
+}
+.rewind .rw-caption {
+  color: var(--gold); font-size: .68rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .18em;
+}
+.rewind .rw-title { font: 500 clamp(2rem,7vw,3.6rem)/1.06 Georgia,serif; letter-spacing: -.04em; }
+.rewind .rw-btn, .rewind .rw-chip {
+  padding: .7rem 1rem; background: var(--gold); color: #25182c;
+  font-size: .87rem; font-weight: 700; border-radius: .9rem;
+}
+.rewind .rw-chip {
+  background: #ffffff0a; border: 1px solid #ffffff24; color: #eeeaf8;
+  font-size: .8rem; padding: .55rem .8rem;
+}
+.rewind .rw-field { padding: .7rem; background: #08081188; border: 1px solid #ffffff26; border-radius: .75rem; }
+.rewind button:disabled { opacity: .45; cursor: wait; }
+.rewind button:hover:enabled { filter: brightness(1.15); border-color: #ffda9180; }
+.rewind button[aria-pressed=true] { border-color: var(--gold); background: #ffda9117; color: var(--gold); }
+.rewind .rw-poster {
+  background: radial-gradient(ellipse at top right,#5b357f,transparent 68%),linear-gradient(125deg,#231d3c,#100d1e);
+  color: white; padding: 8%; border: 1px solid #ffda9140; border-radius: 1rem;
+}
+.rewind .rw-poster h2 { font: 500 clamp(1.8rem,6vw,2.7rem)/1.05 Georgia,serif; letter-spacing: -.035em; }
+.rewind .rw-cover { background: linear-gradient(140deg,#644a80,#242138); }

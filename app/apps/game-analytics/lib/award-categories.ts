@@ -1,8 +1,7 @@
 /**
- * Award category definitions for each tier.
+ * Weekly, monthly and quarterly award definitions. Annual categories live in rewind.ts.
  *
- * Extracted from WeekStoryMode, MonthStoryMode, QuarterAwardsModal,
- * and YearAwardsModal so the AwardsHub can reuse them.
+ * Extracted from WeekStoryMode, MonthStoryMode, and QuarterAwardsModal so the AwardsHub can reuse them.
  */
 
 import { Game } from './types';
@@ -261,81 +260,5 @@ export function buildQuarterCategories(
     { id: 'the_grind', label: 'The Grind', icon: '💪', description: 'You put in the hours even when it was hard.', nominees: (grindNominees.length > 0 ? grindNominees : byHours.slice(0, 4)).map(g => toNominee(g, `${hoursInQuarter(g, year, quarter).toFixed(1)}h despite rating ${g.rating}/10`)) },
     { id: 'genre_pioneer', label: 'Genre Pioneer', icon: '🎭', description: "Ventured into a genre you hadn't explored before.", nominees: (pioneerNominees.length > 0 ? pioneerNominees : byHours.slice(0, 4)).map(g => toNominee(g, `First ${g.genre || 'new'} game · ${hoursInQuarter(g, year, quarter).toFixed(1)}h`)) },
     { id: 'ai_spotlight', label: 'AI Spotlight', icon: '🤖', description: "The AI's pick — something interesting worth recognising.", nominees: byHours.slice(0, 5).map(g => toNominee(g)), isAICategory: true },
-  ];
-}
-
-// ── Year (9 categories) ─────────────────────────────────────────
-
-function hoursInYear(game: GameWithMetrics, year: number): number {
-  return (game.playLogs || [])
-    .filter(l => parseLocalDate(l.date).getFullYear() === year)
-    .reduce((s, l) => s + l.hours, 0);
-}
-
-function bestSessionInYear(game: GameWithMetrics, year: number): number {
-  return Math.max(
-    0,
-    ...(game.playLogs || [])
-      .filter(l => parseLocalDate(l.date).getFullYear() === year)
-      .map(l => l.hours)
-  );
-}
-
-export function buildYearCategories(
-  allGames: GameWithMetrics[],
-  rawGames: Game[],
-  year: number,
-  quarterlyWinners: Array<{ label: string; gameName: string; icon: string }>,
-): AwardCategoryDef[] {
-  const played = allGames.filter(g =>
-    (g.playLogs || []).some(l => parseLocalDate(l.date).getFullYear() === year)
-  );
-  const byHours = [...played].sort((a, b) => hoursInYear(b, year) - hoursInYear(a, year));
-
-  const toNominee = (g: GameWithMetrics, overrideReason?: string): AwardNominee => {
-    const yHours = hoursInYear(g, year);
-    const wins = quarterlyWinners.filter(w => w.gameName === g.name).length;
-    return {
-      game: g,
-      reasonLine: overrideReason ?? `${yHours.toFixed(1)}h in ${year} · rated ${g.rating}/10`,
-      isHighlight: wins > 0,
-    };
-  };
-
-  // Soulmate: high hours AND high rating
-  const soulmates = [...played]
-    .filter(g => g.rating >= 7 && hoursInYear(g, year) >= 10)
-    .sort((a, b) => (hoursInYear(b, year) * b.rating) - (hoursInYear(a, year) * a.rating));
-
-  // Surprise
-  const surprises = [...played]
-    .filter(g => g.rating >= 7)
-    .sort((a, b) => hoursInYear(b, year) - hoursInYear(a, year));
-
-  // Best investment: lowest CPH
-  const bestValue = [...played]
-    .filter(g => !g.acquiredFree && g.price > 0 && hoursInYear(g, year) > 0)
-    .sort((a, b) => (a.price / hoursInYear(a, year)) - (b.price / hoursInYear(b, year)));
-
-  // Session champs
-  const sessionChamps = [...played]
-    .filter(g => bestSessionInYear(g, year) > 0)
-    .sort((a, b) => bestSessionInYear(b, year) - bestSessionInYear(a, year));
-
-  // One that got away
-  const gotAway = allGames
-    .filter(g => g.status === 'Abandoned' || g.status === 'Pick Up Later' || (g.status === 'In Progress' && hoursInYear(g, year) === 0 && (g.playLogs || []).length > 0))
-    .sort((a, b) => (b.playLogs || []).reduce((s, l) => s + l.hours, 0) - (a.playLogs || []).reduce((s, l) => s + l.hours, 0));
-
-  return [
-    { id: 'game_of_year', label: 'Game of the Year', icon: '🏆', description: `Your personal GOTY for ${year}. The one that defined your year.`, nominees: byHours.slice(0, 8).map(g => toNominee(g)) },
-    { id: 'soulmate', label: 'The Soulmate', icon: '💛', description: 'The game you felt most connected to — hours, love, and all.', nominees: (soulmates.length > 0 ? soulmates : byHours).slice(0, 6).map(g => toNominee(g, `${hoursInYear(g, year).toFixed(1)}h · rated ${g.rating}/10 · a keeper`)) },
-    { id: 'biggest_surprise', label: 'Biggest Surprise', icon: '😮', description: "You didn't see it coming. It exceeded every expectation.", nominees: (surprises.length > 0 ? surprises : byHours).slice(0, 6).map(g => toNominee(g)) },
-    { id: 'endurance', label: 'The Endurance Award', icon: '⏳', description: 'Most committed. Most hours. The long haul game.', nominees: byHours.slice(0, 6).map(g => toNominee(g, `${hoursInYear(g, year).toFixed(1)}h in ${year}`)) },
-    { id: 'best_investment', label: 'Best Investment', icon: '💰', description: 'Best value for money — the most per dollar.', nominees: (bestValue.length > 0 ? bestValue : byHours).slice(0, 6).map(g => { const cph = g.price > 0 ? g.price / hoursInYear(g, year) : 0; return toNominee(g, cph > 0 ? `$${cph.toFixed(2)}/hr · $${g.price} for ${hoursInYear(g, year).toFixed(1)}h` : `${hoursInYear(g, year).toFixed(1)}h · free`); }) },
-    { id: 'session_of_year', label: 'Session of the Year', icon: '⚡', description: 'The game that hosted your single greatest gaming moment.', nominees: (sessionChamps.length > 0 ? sessionChamps : byHours).slice(0, 6).map(g => toNominee(g, `Best session: ${bestSessionInYear(g, year).toFixed(1)}h`)) },
-    { id: 'one_that_got_away', label: 'The One That Got Away', icon: '👻', description: "A game you wish you'd spent more time on.", nominees: (gotAway.length > 0 ? gotAway : allGames.filter(g => g.status === 'In Progress')).slice(0, 6).map(g => toNominee(g, g.status === 'Abandoned' ? `Abandoned after ${(g.playLogs || []).reduce((s, l) => s + l.hours, 0).toFixed(1)}h` : g.status === 'Pick Up Later' ? `Paused after ${(g.playLogs || []).reduce((s, l) => s + l.hours, 0).toFixed(1)}h` : `Still unfinished`)) },
-    { id: 'legacy', label: 'The Legacy', icon: '🌟', description: 'The game that changed how you think about gaming.', nominees: byHours.slice(0, 8).map(g => toNominee(g)) },
-    { id: 'ai_choice', label: 'AI Choice Award', icon: '🤖', description: "The AI's surprising pick you might not have expected.", nominees: byHours.slice(0, 6).map(g => toNominee(g)), isAICategory: true },
   ];
 }
