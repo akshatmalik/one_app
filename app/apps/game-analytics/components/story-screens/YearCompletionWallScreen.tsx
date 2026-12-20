@@ -1,5 +1,6 @@
 'use client';
 
+import { GameArt } from '../RewindArcade';
 import { motion } from 'framer-motion';
 import { Trophy, Gamepad2 } from 'lucide-react';
 import { YearInReviewFullData } from '../../lib/calculations';
@@ -51,10 +52,7 @@ export function YearCompletionWallScreen({ data }: Props) {
               transition={{ delay: 0.2 + i * 0.08, type: 'spring' }}
               className="flex items-center gap-3 p-3 bg-gradient-to-r from-orange-500/10 to-amber-500/5 rounded-2xl border border-orange-500/15"
             >
-              {game.thumbnail
-                ? <img src={game.thumbnail} alt={game.name} className="w-10 h-10 rounded-xl object-cover shrink-0" />
-                : <div className="w-10 h-10 rounded-xl bg-orange-500/20 flex items-center justify-center shrink-0"><Trophy size={18} className="text-orange-400" /></div>
-              }
+              <div className="rw-square" style={{width:40}}><GameArt game={game}/></div>
               <div className="flex-1 min-w-0">
                 <div className="font-semibold text-white text-sm truncate">{game.name}</div>
                 {game.endDate && <div className="text-xs text-white/30">{new Date(game.endDate + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>}
@@ -76,10 +74,7 @@ export function YearCompletionWallScreen({ data }: Props) {
               className="relative aspect-square"
               title={game.name}
             >
-              {game.thumbnail
-                ? <img src={game.thumbnail} alt={game.name} className="w-full h-full object-cover rounded-xl" />
-                : <div className="w-full h-full rounded-xl bg-orange-500/20 flex items-center justify-center"><Gamepad2 size={20} className="text-orange-400" /></div>
-              }
+              <div className="rw-square" style={{width:'100%'}}><GameArt game={game}/></div>
               <div className="absolute top-1 right-1">
                 <span className="text-xs">🏆</span>
               </div>

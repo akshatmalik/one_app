@@ -1,5 +1,7 @@
 'use client';
 
+import { hoursLabel } from '../../lib/full-rewind';
+
 import { motion } from 'framer-motion';
 import { YearInReviewFullData } from '../../lib/calculations';
 
@@ -32,8 +34,8 @@ export function YearBestMonthScreen({ data }: Props) {
         className="text-center p-8 rounded-3xl bg-gradient-to-br from-amber-500/20 to-orange-500/10 border border-amber-500/30 mb-6"
       >
         <div className="text-5xl font-black text-amber-400 mb-1">{peak.monthLabel}</div>
-        <div className="text-7xl font-black text-white mb-2">{peak.hours.toFixed(0)}h</div>
-        <div className="text-sm text-white/40">{((peak.hours / (data.totalHours || 1)) * 100).toFixed(0)}% of your entire year in one month</div>
+        <div className="text-7xl font-black text-white mb-2">{hoursLabel(peak.hours)}</div>
+        <div className="text-sm text-white/40">{((peak.hours / (data.totalHours || 1)) * 100).toFixed(0)}% of your playtime this year</div>
       </motion.div>
 
       {/* All 12 months bar chart */}
@@ -49,7 +51,7 @@ export function YearBestMonthScreen({ data }: Props) {
               transition={{ delay: 0.5 + i * 0.04, type: 'spring' }}
               style={{ height: `${Math.max(pct, 4)}%`, transformOrigin: 'bottom' }}
               className={`flex-1 rounded-t-md ${isPeak ? 'bg-amber-400' : 'bg-white/15'}`}
-              title={`${m.monthLabel}: ${m.hours.toFixed(0)}h`}
+              title={`${m.monthLabel}: ${hoursLabel(m.hours)}`}
             />
           );
         })}

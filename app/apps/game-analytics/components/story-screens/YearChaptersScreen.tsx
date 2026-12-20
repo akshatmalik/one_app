@@ -1,10 +1,12 @@
 'use client';
 
+import { hoursLabel } from '../../lib/full-rewind';
+
 import { motion } from 'framer-motion';
 import { Sparkles } from 'lucide-react';
 import { YearInReviewFullData } from '../../lib/calculations';
 
-interface Props { data: YearInReviewFullData; chapterTitles?: Record<string, string>; }
+interface Props { opening?: string; data: YearInReviewFullData; chapterTitles?: Record<string, string>; }
 
 const Q_COLORS = [
   { bar: 'bg-gradient-to-r from-blue-500 to-cyan-400', text: 'text-blue-400', bg: 'bg-blue-500/10 border-blue-500/20' },
@@ -13,7 +15,7 @@ const Q_COLORS = [
   { bar: 'bg-gradient-to-r from-purple-500 to-pink-400', text: 'text-purple-400', bg: 'bg-purple-500/10 border-purple-500/20' },
 ];
 
-export function YearChaptersScreen({ data, chapterTitles }: Props) {
+export function YearChaptersScreen({ data, chapterTitles, opening }: Props) {
   const quarters = data.quarterBreakdown;
   const maxHours = Math.max(...quarters.map(q => q.hours), 1);
   const peakQ = quarters.reduce((a, b) => b.hours > a.hours ? b : a, quarters[0]);
@@ -33,7 +35,7 @@ export function YearChaptersScreen({ data, chapterTitles }: Props) {
         transition={{ delay: 0.1 }}
         className="text-center text-white/30 text-sm mb-8"
       >
-        Your gaming year, told in quarters
+        {opening || 'Your gaming year, told in quarters'}
       </motion.p>
 
       <div className="space-y-4">
@@ -65,7 +67,7 @@ export function YearChaptersScreen({ data, chapterTitles }: Props) {
                     </div>
                   )}
                 </div>
-                <span className={`text-xl font-black ${style.text}`}>{q.hours.toFixed(0)}h</span>
+                <span className={`text-xl font-black ${style.text}`}>{hoursLabel(q.hours)}</span>
               </div>
               {/* Progress bar */}
               <div className="h-2 bg-white/5 rounded-full overflow-hidden mb-2">

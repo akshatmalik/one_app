@@ -24,6 +24,7 @@ import { useTierAssignments } from './hooks/useTierAssignments';
 import { gameRepository } from './lib/storage';
 import { useRankings } from './hooks/useRankings';
 import { rankingRepository } from './lib/ranking-storage';
+import { rewindSamples } from './data/rewind-samples';
 import { BASELINE_GAMES_2025 } from './data/baseline-games';
 import { BASELINE_BUY_QUEUE } from './data/baseline-buy-queue';
 import { getBaselineReleaseRadar } from './data/baseline-release-radar';
@@ -59,6 +60,7 @@ import { CalendarSyncModal } from './components/CalendarSyncModal';
 import { loadWishlistPriority, saveWishlistPriority, resolveWishlistOrder } from './lib/wishlist-priority';
 import { useLibrarySnapshots } from './hooks/useLibrarySnapshots';
 import { useTimeCapsules } from './hooks/useTimeCapsules';
+import { GameRewind, RewindContext } from './components/GameRewind';
 import { YearStoryMode } from './components/YearStoryMode';
 import { GamerCard } from './components/GamerCard';
 import { MeVsMe } from './components/MeVsMe';
@@ -150,7 +152,7 @@ function getTopAwardBadge(awards: GameAward[]): { label: string; color: string; 
   if (!awards || awards.length === 0) return null;
   const tierOrder: GameAward['periodType'][] = ['year', 'quarter', 'month', 'week'];
   const tierMeta: Record<GameAward['periodType'], { short: string; color: string; bg: string }> = {
-    year:    { short: 'GOTY',  color: '#fbbf24', bg: 'rgba(251,191,36,0.15)' },
+    year:    { short: awards.some(a => a.periodType === 'year' && a.category === 'game_of_year') ? 'GOTY' : 'Annual',  color: '#fbbf24', bg: 'rgba(251,191,36,0.15)' },
     quarter: { short: 'GOTQ', color: '#a855f7', bg: 'rgba(168,85,247,0.15)' },
     month:   { short: 'GOTM', color: '#facc15', bg: 'rgba(250,204,21,0.12)' },
     week:    { short: 'GOTW', color: '#60a5fa', bg: 'rgba(96,165,250,0.12)' },
@@ -163,7 +165,7 @@ function getTopAwardBadge(awards: GameAward[]): { label: string; color: string; 
   if (!topTier) return null;
   const meta = tierMeta[topTier];
   // Count total wins across ALL tiers
-  const total = awards.length;
+  const total = meta.short === 'GOTY' ? awards.filter(a => a.category === 'game_of_year').length : awards.length;
   return { label: meta.short, color: meta.color, bg: meta.bg, count: total };
 }
 
@@ -284,6 +286,12 @@ export default function GameAnalyticsPage() {
   const [showReplayRadar, setShowReplayRadar] = useState(false);
   const [showCalendarSync, setShowCalendarSync] = useState(false);
   const [wishlistPriorityOrder, setWishlistPriorityOrder] = useState<string[]>([]);
+  const [seeding, setSeeding] = useState(false);
+  const [rewind, setRewind] = useState<boolean | 'sample'>(false);
+  useEffect(() => {
+    const mode = new URLSearchParams(window.location.search).get('rewind');
+    if (mode === 'sample' || mode === 'open') setRewind(mode === 'sample' ? mode : true);
+  }, []);
   const [wrappedYear, setWrappedYear] = useState<number | null>(null);
   const [showGamerCard, setShowGamerCard] = useState(false);
   const [showMeVsMe, setShowMeVsMe] = useState(false);
@@ -719,9 +727,11 @@ export default function GameAnalyticsPage() {
   };
 
   const handleSeedData = async () => {
+    if (seeding || games.length) return;
+    setSeeding(true);
     try {
       gameRepository.setUserId(user?.uid || 'local-user');
-      for (const gameData of BASELINE_GAMES_2025) {
+      for (const gameData of [...BASELINE_GAMES_2025, ...rewindSamples()]) {
         await gameRepository.create(gameData);
       }
 
@@ -745,10 +755,12 @@ export default function GameAnalyticsPage() {
         await setBudget(seedYear, 300);
       }
 
-      showToast('Sample games, buy queue + release radar loaded', 'success');
+      showToast('Samples loaded. Open Game Rewind to replay the year.', 'success');
       await refresh();
     } catch (e) {
       showToast(`Failed to seed data: ${(e as Error).message}`, 'error');
+    } finally {
+      setSeeding(false);
     }
   };
 
@@ -890,6 +902,7 @@ export default function GameAnalyticsPage() {
     { id: 'recap-me-vs-me', label: 'Me vs Me', subtitle: 'Compare yourself over time', group: 'Recap & Share', icon: <Swords size={15} />, onRun: () => setShowMeVsMe(true) },
     { id: 'recap-rival-check', label: 'Rival Check', subtitle: 'Compare against a friend', group: 'Recap & Share', icon: <Users size={15} />, onRun: () => setShowVersusModal(true) },
     { id: 'recap-game-night', label: 'Game Night', subtitle: 'Find what you and a friend can play together', group: 'Recap & Share', icon: <Users2 size={15} />, onRun: () => setShowCoOpMatch(true) },
+    { id: 'game-rewind', label: 'Game Rewind', subtitle: 'Memories, Awards Night and Wrapped', group: 'Recap & Share', icon: <Crown size={15} />, onRun: () => setRewind(true) },
     { id: 'recap-yearly-wrapped', label: 'Yearly Wrapped', subtitle: 'Your year in gaming, story-mode', group: 'Recap & Share', icon: <Gift size={15} />, onRun: () => setWrappedYear(new Date().getFullYear()) },
     { id: 'recap-awards-hub', label: 'Awards Hub', subtitle: 'Oscar-style monthly & yearly awards', group: 'Recap & Share', icon: <Star size={15} />, onRun: () => setShowAwardsHub(true) },
     // Data
@@ -899,7 +912,16 @@ export default function GameAnalyticsPage() {
   ];
 
   return (
+    <RewindContext.Provider value={{ userId: user?.uid ?? 'local-user', rankings: allTimeRankings, save: updateManyGames, onAward: handleAwardGiven,
+      capsule: close => <TimeCapsuleModal games={games} sealed={timeCapsules.sealed} opened={timeCapsules.opened}
+        due={timeCapsules.due} onSeal={timeCapsules.seal} onOpenCapsule={timeCapsules.openCapsule}
+        onDelete={timeCapsules.removeCapsule} getOutcomes={timeCapsules.getOutcomes} onClose={close} />,
+      story: (year, onClose, onAwards, library, draft) => <YearStoryMode draft={draft} data={getYearInReviewFullData(library, year)}
+        allGames={library} onClose={onClose} onAwards={onAwards} />,
+    }}>
     <div className="min-h-[calc(100vh-60px)] flex flex-col">
+      {rewind && <GameRewind key={user?.uid ?? 'local-user'} games={games} startSample={rewind === 'sample'}
+        onClose={() => setRewind(false)} />}
       {/* Header */}
       <div className="px-6 pt-8 pb-6 border-b border-white/5">
         <div className="max-w-6xl mx-auto">
@@ -945,11 +967,11 @@ export default function GameAnalyticsPage() {
               )}
               {games.length === 0 && (
                 <button
-                  onClick={handleSeedData}
+                  onClick={handleSeedData} disabled={seeding}
                   className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-purple-400 hover:text-purple-300 bg-purple-500/10 hover:bg-purple-500/20 rounded-lg transition-all"
                 >
                   <Sparkles size={14} />
-                  Load Samples
+                  {seeding ? 'Loading…' : 'Load Samples'}
                 </button>
               )}
               {/* Command Palette */}
@@ -965,6 +987,10 @@ export default function GameAnalyticsPage() {
                   <>
                     <div className="fixed inset-0 z-40" onClick={() => setShowCommandPalette(false)} />
                     <div className="absolute right-0 top-full mt-1 z-50 bg-[#1a1a2e] border border-white/10 rounded-xl shadow-2xl py-1 min-w-[180px]">
+                      <button onClick={() => { setRewind(true); setShowCommandPalette(false); }}
+                        className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-amber-200 hover:bg-white/5">
+                        <Crown size={14} /> Game Rewind
+                      </button>
                       {games.filter(g => g.status !== 'Wishlist' && g.status !== 'Completed' && g.status !== 'Abandoned').length > 0 && (
                         <button
                           onClick={() => { setShowPlayTonight(true); setShowCommandPalette(false); }}
@@ -1482,6 +1508,7 @@ export default function GameAnalyticsPage() {
                           { icon: <Swords size={15} className="text-pink-400" />, label: 'Me vs Me', onClick: () => setShowMeVsMe(true) },
                           { icon: <Users size={15} className="text-emerald-400" />, label: 'Rival Check', onClick: () => setShowVersusModal(true) },
                           { icon: <Users2 size={15} className="text-orange-400" />, label: 'Game Night', onClick: () => setShowCoOpMatch(true) },
+                          { icon: <Crown size={15} className="text-amber-300" />, label: 'Game Rewind', onClick: () => setRewind(true) },
                           { icon: <Gift size={15} className="text-purple-400" />, label: 'Yearly Wrapped', onClick: () => setWrappedYear(new Date().getFullYear()) },
                           { icon: <Star size={15} className="text-amber-400" />, label: 'Awards Hub', onClick: () => setShowAwardsHub(true) },
                           { icon: <Download size={15} className="text-white/50" />, label: 'Export data', onClick: () => setShowExport(true) },
@@ -2346,6 +2373,7 @@ export default function GameAnalyticsPage() {
         />
       )}
     </div>
+    </RewindContext.Provider>
   );
 }
 

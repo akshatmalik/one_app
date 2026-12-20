@@ -116,7 +116,7 @@ export function AwardsSummaryCard({
       </motion.div>
 
       {/* Award rows */}
-      <div className="space-y-2.5">
+      <div className={periodType === 'year' ? 'grid grid-cols-2 gap-2 max-h-[53dvh] overflow-y-auto' : 'space-y-2.5'}>
         {picks.map((pick, i) => (
           <motion.div
             key={pick.categoryId}
@@ -125,6 +125,7 @@ export function AwardsSummaryCard({
             transition={{ delay: 0.1 + i * 0.06, type: 'spring', stiffness: 200 }}
             className={clsx(
               'flex items-center gap-3 p-3 rounded-xl border',
+              periodType === 'year' && 'flex-col !gap-1 !p-2 text-center',
               pick.gameId
                 ? 'bg-white/[0.04] border-white/10'
                 : 'bg-white/[0.02] border-white/5',
@@ -148,7 +149,7 @@ export function AwardsSummaryCard({
             ) : null}
 
             {/* Text */}
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0 max-w-full">
               <div className="text-[10px] text-white/40 font-bold uppercase tracking-wider">
                 {pick.categoryLabel}
               </div>

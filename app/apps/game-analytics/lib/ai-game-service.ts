@@ -651,23 +651,24 @@ export async function generateYearBlurbs(
   totalHours: number,
   topGenre: string | null,
   completions: number,
-  totalSpent: number,
+  activeDays: number,
+  streak: number,
 ): Promise<Partial<Record<YearAIBlurbType, AIBlurbResult>>> {
-  const cacheKey = `year-blurbs-${year}`;
+  const cacheKey = `full-rewind-${year}-${topGame}-${totalHours}-${topGenre}-${completions}-${activeDays}-${streak}`;
   const cached = getCache<Partial<Record<YearAIBlurbType, AIBlurbResult>>>(cacheKey);
   if (cached) return cached;
 
-  const context = `Year: ${year}. Top game: ${topGame || 'none'}. Total hours: ${totalHours.toFixed(0)}h. Top genre: ${topGenre || 'varied'}. Completions: ${completions}. Total spent: $${totalSpent.toFixed(0)}.`;
+  const context = `Year: ${year}. Top game: ${topGame || 'none'}. Total hours: ${totalHours.toFixed(0)}h. Top genre: ${topGenre || 'varied'}. Completions: ${completions}. Days played: ${activeDays}. Longest streak: ${streak} days.`;
 
   const fallbacks: Partial<Record<YearAIBlurbType, AIBlurbResult>> = {
-    'year-opening': { text: `${year} — ${totalHours.toFixed(0)} hours of gaming history, sealed and delivered.`, isFallback: true },
-    'year-closing': { text: `${year} is done. ${completions} games completed, ${totalHours.toFixed(0)} hours lived. ${year + 1} is yours.`, isFallback: true },
-    'year-hot-take': { text: topGame ? `${topGame} was the defining game of ${year} — and it wasn't close.` : `${year}: ${totalHours.toFixed(0)} hours that defined who you are as a gamer.`, isFallback: true },
+    'year-opening': { text: `${year} — ${+totalHours.toFixed(2)} hours, four chapters. Which one felt like yours?`, isFallback: true },
+    'year-closing': { text: `You showed up on ${activeDays} days in ${year}. Which game would you take into ${year + 1}?`, isFallback: true },
+    'year-hot-take': { text: topGame ? `${topGame} took the playtime crown in ${year}. Would you give it the trophy?` : `${year}: ${totalHours.toFixed(0)} hours that defined who you are as a gamer.`, isFallback: true },
   };
 
   try {
     const model = getAIModel();
-    const prompt = `Gaming year-end recap. ${context}\n\nGenerate 3 texts separated by "|||":\n1. Grand opening reflection (2 sentences, epic and cinematic, about what the gaming year meant)\n2. Closing letter to the year (2 sentences, retrospective, welcoming next year)\n3. Hot take (1 absolutely bold sentence that captures the year's essence)\n\nBe specific and emotionally resonant. Use the data.`;
+    const prompt = `Gaming year-end recap. ${context}\n\nGenerate 3 texts separated by "|||":\n1. Grand opening reflection (2 sentences, epic and cinematic, about what the gaming year meant)\n2. Closing letter to the year (2 sentences, retrospective, welcoming next year)\n3. Hot take (1 absolutely bold sentence that captures the year's essence)\n\nUse only these facts. Keep each part under 32 words. Never mention money.`;
     const genResult = await model.generateContent(prompt);
     const text = genResult.response.text();
     const parts = text.split('|||').map((s: string) => s.trim());

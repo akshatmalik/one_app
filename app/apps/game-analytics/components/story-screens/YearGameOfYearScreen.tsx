@@ -1,17 +1,19 @@
 'use client';
 
+import { hoursLabel } from '../../lib/full-rewind';
+
+import { GameArt } from '../RewindArcade';
 import { motion } from 'framer-motion';
 import { Gamepad2, Clock, Zap, Star, DollarSign } from 'lucide-react';
 import { YearInReviewFullData } from '../../lib/calculations';
 
-interface Props { data: YearInReviewFullData; }
+interface Props { showSpending?:boolean; data: YearInReviewFullData; }
 
-export function YearGameOfYearScreen({ data }: Props) {
+export function YearGameOfYearScreen({ data, showSpending }: Props) {
   const top = data.topGame;
   if (!top) return null;
 
-  const totalGameHours = top.game.playLogs?.reduce((s, l) => s + l.hours, 0) || top.hours;
-  const cph = top.game.price > 0 && totalGameHours > 0 ? top.game.price / totalGameHours : null;
+  const cph = showSpending && !top.game.acquiredFree && top.game.price > 0 && top.hours > 0 ? top.game.price / top.hours : null;
 
   return (
     <div className="w-full max-w-lg mx-auto text-center">
@@ -20,7 +22,7 @@ export function YearGameOfYearScreen({ data }: Props) {
         animate={{ opacity: 1 }}
         className="text-xs font-bold uppercase tracking-widest text-amber-400/60 mb-4"
       >
-        Game of {data.year}
+        Most played in {data.year}
       </motion.div>
 
       {/* Crown */}
@@ -30,7 +32,7 @@ export function YearGameOfYearScreen({ data }: Props) {
         transition={{ delay: 0.15, type: 'spring' }}
         className="text-6xl mb-4"
       >
-        👑
+        ⏱️
       </motion.div>
 
       {/* Thumbnail */}
@@ -40,18 +42,7 @@ export function YearGameOfYearScreen({ data }: Props) {
         transition={{ delay: 0.3, duration: 0.7, type: 'spring' }}
         className="relative mx-auto mb-6 w-56 h-56"
       >
-        {top.game.thumbnail ? (
-          <img
-            src={top.game.thumbnail}
-            alt={top.game.name}
-            className="w-full h-full object-cover rounded-3xl"
-            style={{ boxShadow: '0 0 80px rgba(245,158,11,0.5), 0 0 120px rgba(245,158,11,0.2)' }}
-          />
-        ) : (
-          <div className="w-full h-full rounded-3xl bg-gradient-to-br from-amber-500/30 to-orange-500/20 border-2 border-amber-500/50 flex items-center justify-center" style={{ boxShadow: '0 0 80px rgba(245,158,11,0.5)' }}>
-            <Gamepad2 size={72} className="text-amber-300" />
-          </div>
-        )}
+        <div className="absolute inset-0 overflow-hidden rounded-3xl"><GameArt game={top.game}/></div>
         {/* Gold ring */}
         <div className="absolute inset-0 rounded-3xl border-2 border-amber-400/50" />
       </motion.div>
@@ -84,7 +75,7 @@ export function YearGameOfYearScreen({ data }: Props) {
       >
         <div className="text-center">
           <div className="flex justify-center text-amber-400 mb-1"><Clock size={14} /></div>
-          <div className="text-2xl font-black text-amber-400">{top.hours.toFixed(0)}h</div>
+          <div className="text-2xl font-black text-amber-400">{hoursLabel(top.hours)}</div>
           <div className="text-xs text-white/30">hours</div>
         </div>
         <div className="w-px h-10 bg-white/10" />

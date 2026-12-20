@@ -24,9 +24,9 @@ export function YearMoneyScreen({ data }: Props) {
       >
         <div className="text-xs font-bold uppercase tracking-widest text-emerald-400/60 mb-2">Total Invested</div>
         <div className="text-6xl font-black text-emerald-400">${data.totalSpent.toFixed(0)}</div>
-        <div className="text-sm text-white/40 mt-2">across {data.gamesPurchased.length} games · ${data.avgPurchasePrice.toFixed(0)} avg</div>
+        <div className="text-sm text-white/40 mt-2">across {data.gamesPurchased.length} acquisitions · ${data.avgPurchasePrice.toFixed(0)} avg</div>
         {costPerHour > 0 && (
-          <div className="text-sm text-emerald-400/70 mt-1">${costPerHour.toFixed(2)}/hr overall value</div>
+          <div className="text-sm text-emerald-400/70 mt-1">${costPerHour.toFixed(2)} spent per hour played in {data.year}</div>
         )}
       </motion.div>
 
@@ -51,7 +51,7 @@ export function YearMoneyScreen({ data }: Props) {
             transition={{ delay: 0.5 }}
             className="p-4 rounded-2xl bg-yellow-500/10 border border-yellow-500/20"
           >
-            <div className="flex items-center gap-2 mb-1"><Star size={14} className="text-yellow-400" /><span className="text-xs text-yellow-400 font-bold">Best Value</span></div>
+            <div className="flex items-center gap-2 mb-1"><Star size={14} className="text-yellow-400" /><span className="text-xs text-yellow-400 font-bold">Best Value · {data.year} hours</span></div>
             <div className="text-sm font-black text-yellow-400 truncate">{data.bestValueGame.game.name}</div>
             <div className="text-xs text-white/30">${data.bestValueGame.costPerHour.toFixed(2)}/hr</div>
           </motion.div>
