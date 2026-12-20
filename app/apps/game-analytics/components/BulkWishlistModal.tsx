@@ -345,7 +345,7 @@ export function BulkWishlistModal({ onAddGames, onClose, existingGameNames, exis
         name: g.name,
         price: g.salePrice ?? 0,
         hours: 0,
-        rating: 8,
+        rating: 0,
         status: 'Wishlist' as const,
         platform: g.platform || defaultPlatform || undefined,
         thumbnail: g.thumbnail || undefined,

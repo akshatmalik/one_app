@@ -10,7 +10,7 @@ export function exportAsCSV(games: Game[]): string {
     'Platform', 'Genre', 'Franchise', 'Purchase Source',
     'Date Purchased', 'Start Date', 'End Date',
     'Cost Per Hour', 'Value Rating', 'ROI', 'Blend Score',
-    'Play Sessions', 'Notes', 'Review',
+    'Play Sessions', 'Notes', 'Review', 'Rating Confirmed',
   ];
 
   const rows = games.map(game => {
@@ -38,6 +38,7 @@ export function exportAsCSV(games: Game[]): string {
       sessionCount.toString(),
       escapeCsvField(game.notes || ''),
       escapeCsvField(game.review || ''),
+      String(!!game.ratingConfirmed),
     ].join(',');
   });
 
@@ -66,6 +67,7 @@ export function exportAsJSON(games: Game[]): string {
       totalHours,
       baselineHours: game.hours,
       rating: game.rating,
+      ratingConfirmed: !!game.ratingConfirmed,
       platform: game.platform || null,
       genre: game.genre || null,
       franchise: game.franchise || null,

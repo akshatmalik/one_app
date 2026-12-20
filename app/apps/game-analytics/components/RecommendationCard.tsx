@@ -36,7 +36,7 @@ export function RecommendationCard({
   variant = 'default',
 }: RecommendationCardProps) {
   const [showPlayedForm, setShowPlayedForm] = useState(false);
-  const [rating, setRating] = useState(7);
+  const [rating, setRating] = useState(0);
   const [hours, setHours] = useState('');
   const [price, setPrice] = useState('');
   const [datePurchased, setDatePurchased] = useState('');

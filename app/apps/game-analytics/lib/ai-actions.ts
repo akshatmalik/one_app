@@ -559,6 +559,7 @@ export async function executeAction(
         price: nonNeg(a.price) ?? 0,
         hours: nonNeg(a.hours) ?? 0,
         rating: clampRating(a.rating) ?? 0,
+        ratingConfirmed: !!a.rating,
         status: a.status ?? 'Not Started',
         platform: a.platform,
         genre: a.genre,
@@ -608,7 +609,10 @@ export async function executeAction(
     }
     case 'updateGame': {
       const updates = { ...action.args.updates };
-      if (updates.rating !== undefined) updates.rating = clampRating(updates.rating);
+      if (updates.rating !== undefined) {
+        updates.rating = clampRating(updates.rating);
+        updates.ratingConfirmed = (updates.rating ?? 0) > 0;
+      }
       if (updates.price !== undefined) updates.price = nonNeg(updates.price);
       if (updates.hours !== undefined) updates.hours = nonNeg(updates.hours);
       await executors.updateGame(action.args.gameId, updates);

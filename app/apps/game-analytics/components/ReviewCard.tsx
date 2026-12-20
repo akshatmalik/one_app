@@ -1,5 +1,6 @@
 'use client';
 
+import { ratingLabel } from '../lib/ratings';
 import { useRef } from 'react';
 import { X, Quote } from 'lucide-react';
 import { GameWithMetrics } from '../hooks/useAnalytics';
@@ -40,7 +41,7 @@ export function ReviewCard({ game, onClose }: ReviewCardProps) {
               <h2 className="text-xl font-bold text-white drop-shadow">{game.name}</h2>
               <div className="flex items-center gap-1.5 mt-1">
                 <RatingStars rating={game.rating} size={14} />
-                <span className="text-xs text-white/60">{game.rating}/10</span>
+                <span className="text-xs text-white/60">{ratingLabel(game.rating)}</span>
               </div>
             </div>
           </div>
@@ -68,7 +69,7 @@ export function ReviewCard({ game, onClose }: ReviewCardProps) {
           <button onClick={onClose} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white/80 text-sm transition-colors">
             <X size={15} /> Close
           </button>
-          <ShareButton targetRef={cardRef} filename={`review-${game.name.replace(/\s+/g, '-').toLowerCase()}`} shareText={`My review of ${game.name} — ${game.rating}/10`} />
+          <ShareButton targetRef={cardRef} filename={`review-${game.name.replace(/\s+/g, '-').toLowerCase()}`} shareText={`My review of ${game.name} — ${ratingLabel(game.rating)}`} />
         </div>
       </div>
     </div>

@@ -76,7 +76,7 @@ export function YearAwardsModal({ year, allGames, rawGames, updateGame, onClose 
     const wins = quarterlyWinners.filter(w => w.gameName === g.name).length;
     return {
       game: g,
-      reasonLine: overrideReason ?? `${yHours.toFixed(1)}h in ${year} · rated ${g.rating}/10`,
+      reasonLine: overrideReason ?? `${yHours.toFixed(1)}h in ${year}${g.rating ? ' · rated ' + g.rating + '/10' : ''}`,
       isHighlight: wins > 0,
     };
   };
@@ -120,7 +120,7 @@ export function YearAwardsModal({ year, allGames, rawGames, updateGame, onClose 
       icon: '💛',
       description: 'The game you felt most connected to — hours, love, and all.',
       nominees: (soulmates.length > 0 ? soulmates : byHours).slice(0, 6)
-        .map(g => toNominee(g, `${hoursInYear(g, year).toFixed(1)}h · rated ${g.rating}/10 · a keeper`)),
+        .map(g => toNominee(g, `${hoursInYear(g, year).toFixed(1)}h${g.rating ? ' · rated ' + g.rating + '/10' : ''} · a keeper`)),
     },
     {
       id: 'biggest_surprise',

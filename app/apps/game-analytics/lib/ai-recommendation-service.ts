@@ -1,5 +1,6 @@
 'use client';
 
+import { averageRatingOf, ratingLabel } from './ratings';
 import { getAIModel, getGroundedAIModel } from './ai-client';
 import { TasteProfile, GameRecommendation, Game, RecommendationCategory } from './types';
 import { getTotalHours } from './calculations';
@@ -89,7 +90,7 @@ Platforms: ${profile.platforms.join(', ') || 'Not specified'}
 Average session: ${profile.avgSessionHours}h
 Preferred game length: ${profile.preferredGameLength}
 Price sweet spot: ${profile.priceRange}
-Average rating given: ${profile.avgRating}/10
+Average rating given: ${ratingLabel(profile.avgRating)}
 Completion rate: ${profile.completionRate}%
 Library: ${owned.length} owned, ${completed.length} completed, ${inProgress.length} in progress, ${abandoned.length} abandoned, ${notStarted.length} not started
 
@@ -105,20 +106,20 @@ ${owned.map(formatGame).join('\n')}`;
   // Currently playing — strongest recency signal
   if (recentlyPlayed.length > 0) {
     context += `\n\nCURRENTLY ACTIVE (played in last 30 days):
-${recentlyPlayed.map(g => `- ${g.name} (${getTotalHours(g)}h, ${g.rating}/10, ${g.genre || 'unknown genre'})`).join('\n')}`;
+${recentlyPlayed.map(g => `- ${g.name} (${getTotalHours(g)}h, ${ratingLabel(g.rating)}, ${g.genre || 'unknown genre'})`).join('\n')}`;
   }
 
   // Special favorites
   if (special.length > 0) {
     context += `\n\nEXPLICITLY MARKED AS SPECIAL/FAVORITE:
-${special.map(g => `- ${g.name} (${g.rating}/10, ${getTotalHours(g)}h, ${g.genre || ''})`).join('\n')}`;
+${special.map(g => `- ${g.name} (${ratingLabel(g.rating)}, ${getTotalHours(g)}h, ${g.genre || ''})`).join('\n')}`;
   }
 
   // Reviews — the user's own words
   const gamesWithReviews = games.filter(g => g.review && g.review.trim());
   if (gamesWithReviews.length > 0) {
     context += `\n\nUSER'S OWN REVIEWS (their words about games they've played):
-${gamesWithReviews.map(g => `- ${g.name} (${g.rating}/10): "${g.review}"`).join('\n')}`;
+${gamesWithReviews.map(g => `- ${g.name} (${ratingLabel(g.rating)}): "${g.review}"`).join('\n')}`;
   }
 
   // Franchises
@@ -132,8 +133,8 @@ ${gamesWithReviews.map(g => `- ${g.name} (${g.rating}/10): "${g.review}"`).join(
   if (franchises.size > 0) {
     context += `\n\nFRANCHISES (series they follow):
 ${[...franchises.entries()].map(([name, gs]) => {
-  const avgRating = gs.reduce((s, g) => s + g.rating, 0) / gs.length;
-  return `- ${name}: ${gs.length} games, avg ${avgRating.toFixed(1)}/10 (${gs.map(g => g.name).join(', ')})`;
+  const avgRating = averageRatingOf(gs);
+  return `- ${name}: ${gs.length} games, ${avgRating ? 'avg ' + avgRating.toFixed(1) + '/10' : 'unrated'} (${gs.map(g => g.name).join(', ')})`;
 }).join('\n')}`;
   }
 
@@ -146,7 +147,7 @@ ${wishlisted.map(g => `- ${g.name}${g.genre ? ` (${g.genre})` : ''}${g.platform 
   // Abandoned — patterns to avoid
   if (abandoned.length > 0) {
     context += `\n\nABANDONED (didn't finish — watch for patterns):
-${abandoned.map(g => `- ${g.name}: ${getTotalHours(g)}h, ${g.rating}/10, ${g.genre || 'unknown genre'}`).join('\n')}`;
+${abandoned.map(g => `- ${g.name}: ${getTotalHours(g)}h, ${ratingLabel(g.rating)}, ${g.genre || 'unknown genre'}`).join('\n')}`;
   }
 
   if (dismissed.length > 0) {

@@ -1,5 +1,6 @@
 'use client';
 
+import { ratingLabel } from '../lib/ratings';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { Clock, ChevronDown, ChevronUp, ListPlus, Check, Heart, Edit3, Trash2, Trophy, Sparkles, Zap, MessageCircle, ArrowLeftRight, Share2, Play } from 'lucide-react';
 import { Game } from '../lib/types';
@@ -281,7 +282,7 @@ export function GameBottomSheet({
               <div className="flex justify-center mb-0.5">
                 <RatingStars rating={game.rating} size={11} />
               </div>
-              <div className="text-[10px] text-white/30">{game.rating}/10</div>
+              <div className="text-[10px] text-white/30">{ratingLabel(game.rating)}</div>
             </div>
             <div className="text-center p-2 bg-white/[0.03] rounded-lg">
               {totalHours > 0 && game.price > 0 ? (
@@ -637,7 +638,7 @@ export function GameBottomSheet({
                         <span className="text-white/20 font-mono text-[10px]">#{i + 1}</span>
                         <span className={isCurrentGame ? 'text-purple-300 font-medium' : 'text-white/50'}>{fg.name}</span>
                       </div>
-                      <span className="text-white/30">{fg.rating}/10</span>
+                      <span className="text-white/30">{ratingLabel(fg.rating)}</span>
                     </div>
                   );
                 })}

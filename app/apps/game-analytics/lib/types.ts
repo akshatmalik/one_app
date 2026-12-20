@@ -59,7 +59,8 @@ export interface Game {
   price: number;
   hours: number; // Total hours (manual entry or sum of logs)
   expectedHours?: number; // Estimated hours to finish the game (manual or AI-looked-up) — used by Timeline Estimator
-  rating: number;
+  rating: number; // 0 means unrated
+  ratingConfirmed?: boolean; // Explicitly selected by the player
   status: GameStatus;
   platform?: string;
   genre?: string;

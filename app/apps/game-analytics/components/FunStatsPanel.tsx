@@ -1,5 +1,6 @@
 'use client';
 
+import { ratingLabel } from '../lib/ratings';
 import { useState } from 'react';
 import {
   Sparkles, Gem, Frown, Package, Flame, Trophy, Target, TrendingUp, Zap,
@@ -532,7 +533,7 @@ export function FunStatsPanel({ games }: FunStatsPanelProps) {
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-white/90 truncate">{game.name}</div>
                   <div className="text-xs text-white/40">
-                    {game.hours.toFixed(1)}h played • {game.rating}/10 rating
+                    {game.hours.toFixed(1)}h played • {ratingLabel(game.rating)}
                   </div>
                 </div>
                 <div className="text-right shrink-0">
@@ -750,7 +751,7 @@ export function FunStatsPanel({ games }: FunStatsPanelProps) {
         onClose={() => setActiveModal(null)}
         renderGameInfo={(game) => (
           <div className="text-xs text-white/40 mt-0.5">
-            {getTotalHours(game).toFixed(0)}h played • {game.rating}/10 rating
+            {getTotalHours(game).toFixed(0)}h played • {ratingLabel(game.rating)}
           </div>
         )}
       />
@@ -797,7 +798,7 @@ export function FunStatsPanel({ games }: FunStatsPanelProps) {
         onClose={() => setActiveModal(null)}
         renderGameInfo={(game) => (
           <div className="text-xs text-white/40 mt-0.5">
-            {getTotalHours(game).toFixed(1)}h to complete • {game.rating}/10 rating
+            {getTotalHours(game).toFixed(1)}h to complete • {ratingLabel(game.rating)}
           </div>
         )}
       />

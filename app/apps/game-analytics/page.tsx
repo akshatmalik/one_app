@@ -12,6 +12,8 @@ import { useGameQuips } from './hooks/useGameQuips';
 import { useLiveSession } from './hooks/useLiveSession';
 import { useGoals } from './hooks/useGoals';
 import { useAlerts } from './hooks/useAlerts';
+import { RatingQueue, RatingReminder, RatingSession } from './components/RatingQueue';
+import { matchesRating, needsRatingReview, RatingFilter, ratingSummary } from './lib/ratings';
 import { GameForm } from './components/GameForm';
 import { PlayLogModal } from './components/PlayLogModal';
 import { TimelineView } from './components/TimelineView';
@@ -252,6 +254,9 @@ export default function GameAnalyticsPage() {
   const [editingGame, setEditingGame] = useState<GameWithMetrics | null>(null);
   const [playLogGame, setPlayLogGame] = useState<GameWithMetrics | null>(null);
   const [playLogDefaultDate, setPlayLogDefaultDate] = useState<string | undefined>(undefined);
+  const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
+  const [ratingSession, setRatingSession] = useState<RatingSession | null>(null);
+  const ratings = useMemo(() => ratingSummary(games), [games]);
   const [viewMode, setViewMode] = useState<ViewMode>('all');
   const [tabMode, setTabMode] = useState<TabMode>(() => {
     // "Continue where you left off" — restore the last viewed tab.
@@ -435,17 +440,35 @@ export default function GameAnalyticsPage() {
     return getGamesPlayedInTimeRange(games, monthAgo, now);
   }, [games]);
 
+  const handleComplete = async (game: Game) => {
+    try {
+      const completed = await updateGame(game.id, { status: 'Completed', endDate: getTodayDateString() });
+      setRatingSession({
+        mode: 'finished',
+        games: [completed],
+        undo: async () => {
+          await updateGame(game.id, { status: game.status, endDate: game.endDate });
+        },
+      });
+    } catch {
+      showToast('Could not mark game as done', 'error');
+    }
+  };
+
   const handleAddGame = async (gameData: Omit<Game, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => {
     try {
+      const saved = editingGame ? await updateGame(editingGame.id, gameData) : await addGame(gameData);
       if (editingGame) {
-        await updateGame(editingGame.id, gameData);
         setEditingGame(null);
         showToast('Game updated', 'success');
       } else {
-        await addGame(gameData);
         showToast('Game added', 'success');
       }
       setIsFormOpen(false);
+      if (saved.status === 'Completed' && editingGame?.status !== 'Completed' &&
+          (!saved.rating || needsRatingReview(saved))) {
+        setRatingSession({ mode: 'finished', games: [saved] });
+      }
     } catch (e) {
       showToast(`Failed to save game: ${(e as Error).message}`, 'error');
     }
@@ -477,6 +500,7 @@ export default function GameAnalyticsPage() {
               hours: snapshot.hours,
               expectedHours: snapshot.expectedHours,
               rating: snapshot.rating,
+              ratingConfirmed: snapshot.ratingConfirmed,
               status: snapshot.status,
               platform: snapshot.platform,
               genre: snapshot.genre,
@@ -820,6 +844,7 @@ export default function GameAnalyticsPage() {
   }
 
   const filteredGames = gamesWithMetrics
+    .filter(g => matchesRating(g, ratingFilter))
     .filter(g => {
       if (viewMode === 'owned') return g.status !== 'Wishlist';
       if (viewMode === 'wishlist') return g.status === 'Wishlist';
@@ -1270,6 +1295,7 @@ export default function GameAnalyticsPage() {
                     <div className="text-lg font-semibold text-white/90">{summary.totalGames}</div>
                     <div className="text-[10px] text-white/30 mt-0.5">
                       {summary.inProgressCount} active · {summary.completedCount} done · {summary.notStartedCount} backlog
+                      {ratings.completed > 0 && <div>{ratings.coverage}% of completed games rated</div>}
                     </div>
                   </div>
 
@@ -1397,6 +1423,11 @@ export default function GameAnalyticsPage() {
       {/* Main Content */}
       <div className="flex-1 px-6 py-6">
         <div className="max-w-6xl mx-auto">
+          {(tabMode === 'games' || tabMode === 'today') && (
+            <RatingReminder userId={user?.uid ?? 'local-user'} summary={ratings}
+              onOpen={games => setRatingSession({ mode: 'pending', games })} />
+          )}
+
           {/* Today dashboard — daily-engagement widgets live here now instead of cluttering every tab */}
           {tabMode === 'today' && (
             <div className="mb-4">
@@ -1606,6 +1637,23 @@ export default function GameAnalyticsPage() {
                     <option value="rating">Rating (High to Low)</option>
                     <option value="costPerHour">Value (Best First)</option>
                   </select>
+                  <select aria-label="Filter by rating" value={ratingFilter}
+                    onChange={e => setRatingFilter(e.target.value as RatingFilter)}
+                    className="rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 text-xs text-white">
+                    <option value="all">All ratings</option>
+                    <option value="rated">Rated</option>
+                    <option value="unrated">Unrated</option>
+                    <option value="review">Needs rating review</option>
+                  </select>
+                  {ratingFilter === 'review' && filteredGames.length > 0 ? (
+                    <button className="text-xs text-amber-300" onClick={() => setRatingSession({ mode: 'review', games: filteredGames })}>
+                      Review {filteredGames.length} selected
+                    </button>
+                  ) : ratings.pending.length > 0 && (
+                    <button className="text-xs text-amber-300" onClick={() => setRatingSession({ mode: 'pending', games: ratings.pending })}>
+                      Rate games ({ratings.pending.length})
+                    </button>
+                  )}
                   {/* Card view toggle */}
                   <button
                     onClick={toggleCardViewMode}
@@ -1708,6 +1756,7 @@ export default function GameAnalyticsPage() {
                   groupBySection={groupBySection}
                   onCardClick={(game) => setDetailGame(game)}
                   onLogTime={(game, date) => handleOpenPlayLog(game, date)}
+                  onComplete={handleComplete}
                   onQuickLog={(game, hours, date) => handleQuickLog(game, hours, date ? { date } : undefined)}
                   onToggleQueue={async (game) => {
                     try {
@@ -2362,6 +2411,10 @@ export default function GameAnalyticsPage() {
         />
       )}
 
+      {ratingSession && (
+        <RatingQueue session={ratingSession} onSave={updateManyGames} onClose={() => setRatingSession(null)} />
+      )}
+
       {/* Undo toast — delete, backlog triage abandon, bulk import */}
       {pendingUndo && (
         <UndoToast
@@ -2448,6 +2501,7 @@ interface GameCardListProps {
   groupBySection: boolean;
   onCardClick: (game: GameWithMetrics) => void;
   onLogTime: (game: GameWithMetrics, date?: string) => void;
+  onComplete: (game: Game) => Promise<void>;
   onQuickLog: (game: GameWithMetrics, hours: number, date?: string) => void;
   onToggleQueue: (game: GameWithMetrics) => void;
   onToggleSpecial: (game: GameWithMetrics) => void;
@@ -2470,6 +2524,7 @@ function GameCardList({
   onCardClick,
   onLogTime,
   onQuickLog,
+  onComplete,
   onToggleQueue,
   onToggleSpecial,
   onDelete,
@@ -2560,7 +2615,7 @@ function GameCardList({
             <div className="space-y-3">
               {nowPlayingGames.map(g => (
                 <div key={g.id} className={`game-card-animate${enteringCards.has(g.id) ? ' game-card-enter' : ''}`}>
-                  <NowPlayingCard game={g} allGames={allGames} onClick={() => onCardClick(g)} onQuickLog={(h, d) => onQuickLog(g, h, d)} sortBy={sortBy} tintColor={gameColors.get(g.id)} eloRanking={eloByGameId.get(g.id)} gameTier={tierAssignments[g.id] as GameTier | undefined} eloTierRank={eloTierRanks.get(g.id)} />
+                  <NowPlayingCard game={g} onComplete={() => onComplete(g)} allGames={allGames} onClick={() => onCardClick(g)} onQuickLog={(h, d) => onQuickLog(g, h, d)} sortBy={sortBy} tintColor={gameColors.get(g.id)} eloRanking={eloByGameId.get(g.id)} gameTier={tierAssignments[g.id] as GameTier | undefined} eloTierRank={eloTierRanks.get(g.id)} />
                 </div>
               ))}
             </div>
@@ -2603,7 +2658,7 @@ function GameCardList({
           <div className="space-y-3">
             {nowPlayingGames.map(g => (
               <div key={g.id} className={`game-card-animate${enteringCards.has(g.id) ? ' game-card-enter' : ''}`}>
-                <NowPlayingCard game={g} allGames={allGames} onClick={() => onCardClick(g)} onQuickLog={(h, d) => onQuickLog(g, h, d)} eloRanking={eloByGameId.get(g.id)} gameTier={tierAssignments[g.id] as GameTier | undefined} />
+                <NowPlayingCard game={g} onComplete={() => onComplete(g)} allGames={allGames} onClick={() => onCardClick(g)} onQuickLog={(h, d) => onQuickLog(g, h, d)} eloRanking={eloByGameId.get(g.id)} gameTier={tierAssignments[g.id] as GameTier | undefined} />
               </div>
             ))}
           </div>
@@ -2681,10 +2736,11 @@ function CheckInDateNav({ date, onChange, size = 'sm' }: { date: string; onChang
 
 // --- Now Playing Card ---
 
-function NowPlayingCard({ game, allGames, onClick, onQuickLog, sortBy = 'hours', tintColor, eloRanking, gameTier, eloTierRank }: {
+function NowPlayingCard({ onComplete, game, allGames, onClick, onQuickLog, sortBy = 'hours', tintColor, eloRanking, gameTier, eloTierRank }: {
   game: GameWithMetrics;
   allGames: Game[];
   onClick: () => void;
+  onComplete: () => Promise<void>;
   onQuickLog: (hours: number, date?: string) => void;
   sortBy?: string;
   tintColor?: string;
@@ -2694,6 +2750,7 @@ function NowPlayingCard({ game, allGames, onClick, onQuickLog, sortBy = 'hours',
 }) {
   const [isFlipped, setIsFlipped] = useState(false);
   const [checkInHours, setCheckInHours] = useState(1);
+  const [completing, setCompleting] = useState(false);
   const [checkInDate, setCheckInDate] = useState(() => getTodayDateString());
   const [checkInDone, setCheckInDone] = useState(false);
   const rarity = getCardRarity(game);
@@ -2861,7 +2918,7 @@ function NowPlayingCard({ game, allGames, onClick, onQuickLog, sortBy = 'hours',
               <span>{game.totalHours}h</span>
             </div>
             <div className="flex items-center gap-1" title={ratingRank.label || undefined}>
-              <RatingStars rating={game.rating} size={9} />
+              {game.rating > 0 ? <RatingStars rating={game.rating} size={9} /> : <span className="text-[10px] text-white/50">Unrated</span>}
               {game.rating > 0 && (
                 <span className="text-[10px] font-semibold text-white/50 tabular-nums">{formatRating(game.rating)}</span>
               )}
@@ -2880,13 +2937,27 @@ function NowPlayingCard({ game, allGames, onClick, onQuickLog, sortBy = 'hours',
           </div>
 
           {/* Smart one-liner + contextual whisper */}
-          <div className="px-3 pb-1 -mt-1 space-y-0.5">
-            {smartLine && (
-              <p className="text-[10px] text-white/25 italic truncate">{smartLine}</p>
-            )}
-            {whisper.text && whisper.text !== smartLine && (
-              <p className="text-[10px] text-white/20 italic truncate">{whisper.text}</p>
-            )}
+          <div className="px-3 pb-1 flex items-center gap-2">
+            <button
+              aria-label={`Mark ${game.name} as done`}
+              disabled={completing}
+              onClick={async e => {
+                e.stopPropagation();
+                setCompleting(true);
+                try { await onComplete(); } finally { setCompleting(false); }
+              }}
+              className="flex shrink-0 items-center gap-1 rounded-lg border border-emerald-400/20 bg-emerald-400/10 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-400/20 disabled:opacity-50"
+            >
+              <Check size={14} /> Done
+            </button>
+            <div className="min-w-0 pr-5 space-y-0.5">
+              {smartLine && (
+                <p className="text-[10px] text-white/25 italic truncate">{smartLine}</p>
+              )}
+              {whisper.text && whisper.text !== smartLine && (
+                <p className="text-[10px] text-white/20 italic truncate">{whisper.text}</p>
+              )}
+            </div>
           </div>
 
           {/* Check-in stepper */}
@@ -2914,7 +2985,7 @@ function NowPlayingCard({ game, allGames, onClick, onQuickLog, sortBy = 'hours',
                   : 'bg-blue-600/20 text-blue-300 active:bg-blue-600/40 border border-blue-500/10'
               )}
             >
-              {checkInDone ? <><Check size={11} /> Done!</> : <><Clock size={11} /> Check In</>}
+              {checkInDone ? <><Check size={11} /> Logged!</> : <><Clock size={11} /> Check In</>}
             </button>
             <CheckInDateNav date={checkInDate} onChange={setCheckInDate} />
           </div>
@@ -3137,7 +3208,7 @@ function PosterCard({ game, allGames, idx, onClick, onQuickLog, onStartGame, isI
               <span>{game.totalHours}h</span>
             </div>
             <div className="flex items-center gap-1" title={ratingRank.label || undefined}>
-              <RatingStars rating={game.rating} size={9} />
+              {game.rating > 0 ? <RatingStars rating={game.rating} size={9} /> : <span className="text-[10px] text-white/50">Unrated</span>}
               {game.rating > 0 && (
                 <span className="text-[10px] font-semibold text-white/50 tabular-nums">{formatRating(game.rating)}</span>
               )}
@@ -3562,7 +3633,7 @@ function CompactCard({ game, allGames, idx, onClick, onLogTime, onToggleQueue, o
             <div className="p-1.5 bg-white/[0.02] rounded-lg" title={ratingRank.label || undefined}>
               <div className="flex justify-center"><RatingStars rating={game.rating} size={9} /></div>
               <div className="text-[9px] text-white/25">
-                {formatRating(game.rating)}
+                {game.rating ? formatRating(game.rating) : 'Unrated'}
                 {ratingRank.isTop && <span className="text-amber-400/70 font-semibold"> · #{ratingRank.rank}</span>}
               </div>
             </div>

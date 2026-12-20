@@ -114,7 +114,7 @@ export function QuarterAwardsModal({ quarter, year, allGames, rawGames, updateGa
     const wins = monthlyWinners.filter(w => w.gameName === g.name).length;
     return {
       game: g,
-      reasonLine: overrideReason ?? `${qHours.toFixed(1)}h this quarter · rated ${g.rating}/10`,
+      reasonLine: overrideReason ?? `${qHours.toFixed(1)}h this quarter${g.rating ? ' · rated ' + g.rating + '/10' : ''}`,
       isHighlight: wins > 0,
     };
   };
@@ -203,7 +203,7 @@ export function QuarterAwardsModal({ quarter, year, allGames, rawGames, updateGa
       icon: '💎',
       description: 'A standout game you found or started for the first time this quarter.',
       nominees: (discoveryNominees.length > 0 ? discoveryNominees : byHours.slice(0, 4))
-        .map(g => toNominee(g, `First played this quarter · rated ${g.rating}/10`)),
+        .map(g => toNominee(g, `First played this quarter${g.rating ? ' · rated ' + g.rating + '/10' : ''}`)),
     },
     {
       id: 'disappointment_quarter',
@@ -217,7 +217,7 @@ export function QuarterAwardsModal({ quarter, year, allGames, rawGames, updateGa
       label: 'The Grind',
       icon: '💪',
       description: 'You put in the hours even when it was hard or not your favourite.',
-      nominees: (grindNominees.length > 0 ? grindNominees : byHours.slice(0, 4))
+      nominees: grindNominees
         .map(g => toNominee(g, `${hoursInQuarter(g, year, quarter).toFixed(1)}h despite rating ${g.rating}/10`)),
     },
     {

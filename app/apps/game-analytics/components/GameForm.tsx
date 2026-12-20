@@ -4,9 +4,12 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { ChevronDown, X, Tag, DollarSign, Calendar, MessageSquare, Sparkles, Loader2, Wallet } from 'lucide-react';
 import { searchRAWGGames, RAWGGameData } from '../lib/rawg-api';
 import { Game, GameStatus, PurchaseSource, SubscriptionSource, BudgetSettings } from '../lib/types';
-import { calculateCostPerHour, getValueRating, formatRating, getTotalHours, getBudgetImpactPreview } from '../lib/calculations';
+import { calculateCostPerHour, getValueRating, getTotalHours, getBudgetImpactPreview } from '../lib/calculations';
 import { lookupGameLength } from '../lib/ai-timeline-service';
 import { AIReviewInterview } from './AIReviewInterview';
+import { RatingPicker } from './RatingPicker';
+import { needsRatingReview, ratingUpdate } from '../lib/ratings';
+import { format } from 'date-fns';
 import clsx from 'clsx';
 
 interface GameFormProps {
@@ -32,11 +35,6 @@ const STATUS_CONFIG: { status: GameStatus; label: string; dotClass: string; acti
   { status: 'Abandoned', label: 'DNF', dotClass: 'bg-red-400', activeClass: 'bg-red-500/20 text-red-400 ring-1 ring-red-500/50' },
 ];
 
-const RATING_LABELS: Record<number, string> = {
-  1: 'Awful', 2: 'Bad', 3: 'Poor', 4: 'Weak', 5: 'Meh',
-  6: 'Decent', 7: 'Good', 8: 'Great', 9: 'Amazing', 10: 'Masterpiece',
-};
-
 function toTitleCase(str: string): string {
   return str
     .split(' ')
@@ -52,14 +50,6 @@ function getValueColor(rating: string) {
     case 'Poor': return 'text-red-400 bg-red-500/15 border-red-500/30';
     default: return 'text-white/50 bg-white/5 border-white/10';
   }
-}
-
-function getRatingColor(rating: number) {
-  if (rating >= 9) return 'bg-amber-500 text-black';
-  if (rating >= 7) return 'bg-emerald-500 text-white';
-  if (rating >= 5) return 'bg-blue-500 text-white';
-  if (rating >= 3) return 'bg-orange-500 text-white';
-  return 'bg-red-500 text-white';
 }
 
 // Collapsible section component
@@ -113,7 +103,8 @@ export function GameForm({ onSubmit, onClose, initialGame, allGames = [], existi
     price: initialGame?.price !== undefined ? initialGame.price.toString() : '',
     hours: initialGame?.hours !== undefined ? initialGame.hours.toString() : '',
     expectedHours: initialGame?.expectedHours !== undefined ? initialGame.expectedHours.toString() : '',
-    rating: initialGame?.rating || 8,
+    rating: initialGame?.rating ?? 0,
+    ratingConfirmed: initialGame?.ratingConfirmed,
     status: (initialGame?.status || 'Not Started') as GameStatus,
     platform: initialGame?.platform || 'PS5',
     genre: initialGame?.genre || '',
@@ -277,7 +268,7 @@ export function GameForm({ onSubmit, onClose, initialGame, allGames = [], existi
   };
 
   const handleStatusChange = (status: GameStatus) => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = format(new Date(), 'yyyy-MM-dd');
     const updates: Partial<typeof formData> = { status };
     if (status === 'Completed' && !formData.endDate) updates.endDate = today;
     if (status === 'In Progress' && !formData.startDate) updates.startDate = today;
@@ -555,78 +546,12 @@ export function GameForm({ onSubmit, onClose, initialGame, allGames = [], existi
               </div>
             )}
 
-            {/* Rating — tap whole number, then fine-tune the decimal */}
-            {showRating && (() => {
-              const whole = Math.floor(formData.rating);
-              const decimal = Math.round((formData.rating - whole) * 10);
-              const labelKey = Math.min(10, Math.max(1, Math.round(formData.rating)));
-              return (
+            {showRating && (
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs font-medium text-white/50">Your Rating</label>
-                  <div className="flex items-center gap-2">
-                    <span className="text-lg font-black text-white tabular-nums leading-none">{formatRating(formData.rating)}</span>
-                    <span className={clsx(
-                      'text-xs font-semibold px-2 py-0.5 rounded-full',
-                      getRatingColor(formData.rating)
-                    )}>
-                      {RATING_LABELS[labelKey]}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Whole-number circles */}
-                <div className="flex gap-1.5 justify-between">
-                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => setFormData({ ...formData, rating: n })}
-                      className={clsx(
-                        'w-8 h-8 rounded-full text-xs font-bold transition-all flex items-center justify-center',
-                        whole === n
-                          ? getRatingColor(n)
-                          : n <= formData.rating
-                            ? 'bg-white/10 text-white/60'
-                            : 'bg-white/[0.03] text-white/25'
-                      )}
-                    >
-                      {n}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Fine-tune decimals */}
-                <div className="mt-2.5">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-[10px] text-white/30">Fine-tune</span>
-                    <span className="text-[10px] text-white/40 tabular-nums">{whole}.{decimal}</span>
-                  </div>
-                  <div className="flex gap-1 justify-between">
-                    {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => {
-                      const disabled = whole >= 10 && d > 0;
-                      const selected = decimal === d;
-                      return (
-                        <button
-                          key={d}
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => setFormData({ ...formData, rating: Math.min(10, whole + d / 10) })}
-                          className={clsx(
-                            'flex-1 h-7 rounded-lg text-[11px] font-semibold transition-all',
-                            disabled
-                              ? 'bg-white/[0.02] text-white/10 cursor-not-allowed'
-                              : selected
-                                ? 'bg-purple-500 text-white'
-                                : 'bg-white/[0.04] text-white/40 active:bg-white/[0.08]'
-                          )}
-                        >
-                          .{d}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                <RatingPicker rating={formData.rating} onChange={rating => setFormData(prev => ({ ...prev, ...ratingUpdate(rating) }))} />
+                {needsRatingReview(formData) && (
+                  <p className="mt-2 text-xs text-amber-300">8 was the old default. Tap 8 to confirm it or choose another score.</p>
+                )}
 
                 {/* Reflect with AI — voice interview that writes the review */}
                 <button
@@ -638,8 +563,7 @@ export function GameForm({ onSubmit, onClose, initialGame, allGames = [], existi
                   {formData.review && <span className="text-[10px] text-purple-300/60">· review saved</span>}
                 </button>
               </div>
-              );
-            })()}
+            )}
 
             {/* --- Collapsible Sections --- */}
 

@@ -556,7 +556,7 @@ function SubscriptionGameCard({
   onRemoveFromBuy?: (id: string) => Promise<void>;
 }) {
   const [showRating, setShowRating] = useState(false);
-  const [rating, setRating] = useState(7);
+  const [rating, setRating] = useState(0);
 
   return (
     <div className={clsx('bg-white/[0.03] border rounded-xl overflow-hidden transition-all',

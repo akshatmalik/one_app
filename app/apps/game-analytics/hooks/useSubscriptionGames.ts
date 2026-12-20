@@ -293,6 +293,7 @@ export function useSubscriptionGames({ userId, games, onAddGame, onAddToQueue, o
     try {
       await onAddGame(buildFreeGame(rec, 'Completed', {
         rating: data.rating,
+        ratingConfirmed: data.rating > 0,
         hours: data.hours || 0,
         datePurchased: data.datePurchased || (rec.catalogMonth ? `${rec.catalogMonth}-01` : undefined),
       }));

@@ -1,12 +1,12 @@
 'use client';
 
+import { ratingLabel } from '../lib/ratings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, MessageCircle, Send, Sparkles, X } from 'lucide-react';
 import clsx from 'clsx';
 import { v4 as uuidv4 } from 'uuid';
 import { Game, ReviewMessage } from '../lib/types';
 import { generateReviewChatResponse, buildTasteSummary } from '../lib/ai-service';
-import { formatRating } from '../lib/calculations';
 
 interface GameReviewChatProps {
   game: Game;
@@ -116,7 +116,7 @@ export function GameReviewChat({ game, allGames, onSave, onClose }: GameReviewCh
               <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-white truncate">Review · {game.name}</h2>
                 <p className="text-[11px] text-white/40">
-                  {formatRating(game.rating)}/10 ·{' '}
+                  {ratingLabel(game.rating)} ·{' '}
                   {hasReview
                     ? `${messages.length} message${messages.length === 1 ? '' : 's'} · last ${formatTime(lastDate!)}`
                     : 'Start your review conversation'}
