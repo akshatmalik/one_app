@@ -1,5 +1,6 @@
 'use client';
 
+import { GameArt } from '../RewindArcade';
 import { motion } from 'framer-motion';
 import { Gamepad2, Clock, Zap, Star, DollarSign } from 'lucide-react';
 import { YearInReviewFullData } from '../../lib/calculations';
@@ -40,18 +41,7 @@ export function YearGameOfYearScreen({ data }: Props) {
         transition={{ delay: 0.3, duration: 0.7, type: 'spring' }}
         className="relative mx-auto mb-6 w-56 h-56"
       >
-        {top.game.thumbnail ? (
-          <img
-            src={top.game.thumbnail}
-            alt={top.game.name}
-            className="w-full h-full object-cover rounded-3xl"
-            style={{ boxShadow: '0 0 80px rgba(245,158,11,0.5), 0 0 120px rgba(245,158,11,0.2)' }}
-          />
-        ) : (
-          <div className="w-full h-full rounded-3xl bg-gradient-to-br from-amber-500/30 to-orange-500/20 border-2 border-amber-500/50 flex items-center justify-center" style={{ boxShadow: '0 0 80px rgba(245,158,11,0.5)' }}>
-            <Gamepad2 size={72} className="text-amber-300" />
-          </div>
-        )}
+        <div className="absolute inset-0 overflow-hidden rounded-3xl"><GameArt game={top.game}/></div>
         {/* Gold ring */}
         <div className="absolute inset-0 rounded-3xl border-2 border-amber-400/50" />
       </motion.div>

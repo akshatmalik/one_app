@@ -1,5 +1,6 @@
 'use client';
 
+import { GameArt } from '../RewindArcade';
 import { motion } from 'framer-motion';
 import { Gamepad2 } from 'lucide-react';
 import { YearInReviewFullData } from '../../lib/calculations';
@@ -45,14 +46,7 @@ export function YearTop10Screen({ data }: Props) {
             </div>
 
             {/* Thumbnail */}
-            {g.game.thumbnail ? (
-              <img src={g.game.thumbnail} alt={g.game.name} className="w-10 h-10 rounded-lg object-cover shrink-0" />
-            ) : (
-              <div className="w-10 h-10 rounded-lg bg-white/5 flex items-center justify-center shrink-0">
-                <Gamepad2 size={16} className="text-white/20" />
-              </div>
-            )}
-
+            <div className="rw-square" style={{width:40}}><GameArt game={g.game}/></div>
             {/* Name */}
             <div className="flex-1 min-w-0">
               <div className="text-sm font-semibold text-white truncate">{g.game.name}</div>
@@ -61,7 +55,7 @@ export function YearTop10Screen({ data }: Props) {
 
             {/* Bar + hours */}
             <div className="flex items-center gap-2 shrink-0">
-              <div className="w-16 h-1.5 bg-white/5 rounded-full overflow-hidden">
+              <div className="hidden sm:block w-16 h-1.5 bg-white/5 rounded-full overflow-hidden">
                 <motion.div
                   initial={{ width: 0 }}
                   animate={{ width: `${(g.hours / maxHours) * 100}%` }}

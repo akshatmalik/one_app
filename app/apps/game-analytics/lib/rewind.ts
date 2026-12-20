@@ -66,9 +66,12 @@ export function contenders(data: YearInReviewFullData, cat: Category, memories: 
     const love = game.rating + Math.log1p(hours);
     switch (cat.id) {
       case 'comeback': return tagged + (returned(e, data.year) ? 100 : 0) + love;
-      case 'moment': return tagged + (m?.note ? 100 : 0) + love;
+      case 'moment': return tagged + (m?.note ? 100 : 0) + love +
+        (game.playLogs || []).filter(l => l.date.startsWith(data.year + '-') && l.notes && l.mood === 'great').length * 5;
       case 'heartbreaker': return tagged + (game.rating ? 11 - game.rating : 0);
       case 'hidden_gem': return tagged + game.rating - Math.log1p(hours) / 2;
+      case 'biggest_surprise': return tagged + game.rating + (game.price > 0 && game.price < 15 ? 4 : 0) + (game.isSpecial ? 5 : 0);
+      case 'escape': return tagged + love + (game.playLogs || []).filter(l => l.date.startsWith(data.year + '-') && (l.vibe === 'exploration' || l.vibe === 'wind-down')).length;
       case 'obsession': return tagged + sessions + Math.log1p(hours);
       case 'wildcard': return tagged + (cat.label === 'The Long Haul' ? months(e, data.year) : sessions);
       case GOTY: return tagged + love + wins.length + ((elo.get(game.id) ?? 1000) - 1000) / 100;
@@ -170,6 +173,13 @@ export function wrapped(data: YearInReviewFullData, winners: Record<string, Game
     label: 'On repeat', title: 'Most played', detail: 'Ranked by hours logged in ' + year,
     rows: gamesPlayed.slice(0,5).map(e => e.game.name + ' · ' + e.hours.toFixed(1) + 'h'),
   }];
+  if (data.peakMonth && data.longestSession) {
+    slides.push({ label:'Personal records', title:'Just one more', detail:'My longest runs of ' + year, rows:[
+      'Biggest month · ' + data.peakMonth.monthLabel + ' · ' + +data.peakMonth.hours.toFixed(1) + 'h',
+      'Longest streak · ' + count(data.longestStreak, 'day'),
+      'Marathon · ' + data.longestSession.gameName + ' · ' + +data.longestSession.hours.toFixed(1) + 'h',
+    ] });
+  }
   const memories = gamesPlayed.flatMap(({game}) => {
     const tag = draft.memories[game.id]?.tags[0];
     return tag ? [tag + ' · ' + game.name] : [];

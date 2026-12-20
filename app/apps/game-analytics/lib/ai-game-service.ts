@@ -653,7 +653,7 @@ export async function generateYearBlurbs(
   completions: number,
   totalSpent: number,
 ): Promise<Partial<Record<YearAIBlurbType, AIBlurbResult>>> {
-  const cacheKey = `year-blurbs-${year}`;
+  const cacheKey = `year-blurbs-${year}-${topGame}-${totalHours}-${topGenre}-${completions}-${totalSpent}`;
   const cached = getCache<Partial<Record<YearAIBlurbType, AIBlurbResult>>>(cacheKey);
   if (cached) return cached;
 

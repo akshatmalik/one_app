@@ -24,6 +24,7 @@ import { useTierAssignments } from './hooks/useTierAssignments';
 import { gameRepository } from './lib/storage';
 import { useRankings } from './hooks/useRankings';
 import { rankingRepository } from './lib/ranking-storage';
+import { rewindSamples } from './data/rewind-samples';
 import { BASELINE_GAMES_2025 } from './data/baseline-games';
 import { BASELINE_BUY_QUEUE } from './data/baseline-buy-queue';
 import { getBaselineReleaseRadar } from './data/baseline-release-radar';
@@ -285,7 +286,12 @@ export default function GameAnalyticsPage() {
   const [showReplayRadar, setShowReplayRadar] = useState(false);
   const [showCalendarSync, setShowCalendarSync] = useState(false);
   const [wishlistPriorityOrder, setWishlistPriorityOrder] = useState<string[]>([]);
-  const [rewind, setRewind] = useState(false);
+  const [seeding, setSeeding] = useState(false);
+  const [rewind, setRewind] = useState<boolean | 'sample'>(false);
+  useEffect(() => {
+    const mode = new URLSearchParams(window.location.search).get('rewind');
+    if (mode === 'sample' || mode === 'open') setRewind(mode === 'sample' ? mode : true);
+  }, []);
   const [wrappedYear, setWrappedYear] = useState<number | null>(null);
   const [showGamerCard, setShowGamerCard] = useState(false);
   const [showMeVsMe, setShowMeVsMe] = useState(false);
@@ -721,9 +727,11 @@ export default function GameAnalyticsPage() {
   };
 
   const handleSeedData = async () => {
+    if (seeding || games.length) return;
+    setSeeding(true);
     try {
       gameRepository.setUserId(user?.uid || 'local-user');
-      for (const gameData of BASELINE_GAMES_2025) {
+      for (const gameData of [...BASELINE_GAMES_2025, ...rewindSamples()]) {
         await gameRepository.create(gameData);
       }
 
@@ -747,10 +755,12 @@ export default function GameAnalyticsPage() {
         await setBudget(seedYear, 300);
       }
 
-      showToast('Sample games, buy queue + release radar loaded', 'success');
+      showToast('Samples loaded. Open Game Rewind to replay the year.', 'success');
       await refresh();
     } catch (e) {
       showToast(`Failed to seed data: ${(e as Error).message}`, 'error');
+    } finally {
+      setSeeding(false);
     }
   };
 
@@ -903,11 +913,12 @@ export default function GameAnalyticsPage() {
 
   return (
     <RewindContext.Provider value={{ userId: user?.uid ?? 'local-user', rankings: allTimeRankings, save: updateManyGames, onAward: handleAwardGiven,
-      story: (year, onClose, onAwards) => <YearStoryMode data={getYearInReviewFullData(games, year)}
-        allGames={games} updateGame={updateGame} onClose={onClose} onAwards={onAwards} />,
+      story: (year, onClose, onAwards, library) => <YearStoryMode data={getYearInReviewFullData(library, year)}
+        allGames={library} onClose={onClose} onAwards={onAwards} />,
     }}>
     <div className="min-h-[calc(100vh-60px)] flex flex-col">
-      {rewind && <GameRewind games={games} onClose={() => setRewind(false)} />}
+      {rewind && <GameRewind key={user?.uid ?? 'local-user'} games={games} startSample={rewind === 'sample'}
+        onClose={() => setRewind(false)} />}
       {/* Header */}
       <div className="px-6 pt-8 pb-6 border-b border-white/5">
         <div className="max-w-6xl mx-auto">
@@ -953,11 +964,11 @@ export default function GameAnalyticsPage() {
               )}
               {games.length === 0 && (
                 <button
-                  onClick={handleSeedData}
+                  onClick={handleSeedData} disabled={seeding}
                   className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-purple-400 hover:text-purple-300 bg-purple-500/10 hover:bg-purple-500/20 rounded-lg transition-all"
                 >
                   <Sparkles size={14} />
-                  Load Samples
+                  {seeding ? 'Loading…' : 'Load Samples'}
                 </button>
               )}
               {/* Command Palette */}
@@ -973,6 +984,10 @@ export default function GameAnalyticsPage() {
                   <>
                     <div className="fixed inset-0 z-40" onClick={() => setShowCommandPalette(false)} />
                     <div className="absolute right-0 top-full mt-1 z-50 bg-[#1a1a2e] border border-white/10 rounded-xl shadow-2xl py-1 min-w-[180px]">
+                      <button onClick={() => { setRewind(true); setShowCommandPalette(false); }}
+                        className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-amber-200 hover:bg-white/5">
+                        <Crown size={14} /> Game Rewind
+                      </button>
                       {games.filter(g => g.status !== 'Wishlist' && g.status !== 'Completed' && g.status !== 'Abandoned').length > 0 && (
                         <button
                           onClick={() => { setShowPlayTonight(true); setShowCommandPalette(false); }}

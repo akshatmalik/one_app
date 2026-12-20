@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ChevronRight, Crown, Rewind, X } from 'lucide-react';
+import { ChevronRight, Crown, Rewind, Volume2, VolumeX, X } from 'lucide-react';
 import { getYearInReviewFullData } from '../lib/calculations';
 import type { Game, GameRanking } from '../lib/types';
 import {
@@ -12,25 +12,30 @@ import {
 import { predict } from '../lib/rewind-host';
 import { RewindHost } from './RewindHost';
 import { RewindWrapped } from './RewindWrapped';
+import { ArcadeHome, Banner, GameArt, Sparkles, World } from './RewindArcade';
+import { useRewindSound } from './useRewindSound';
+import { rewindSamples } from '../data/rewind-samples';
+import '@fontsource/bungee/latin-400.css';
+import '@fontsource/press-start-2p/latin-400.css';
+import '@fontsource/space-grotesk/latin-400.css';
+import '@fontsource/space-grotesk/latin-700.css';
 import './rewind.css';
 
 export const RewindContext = createContext<{
   userId: string;
   rankings: GameRanking[];
-  story?: (year: number, onClose: () => void, onAwards: () => void) => React.ReactNode;
+  story?: (year: number, onClose: () => void, onAwards: () => void, library: Game[]) => React.ReactNode;
   save: (changes: ReturnType<typeof awardChanges>) => Promise<void>;
   onAward: (id: string, period: 'year') => void;
 } | null>(null);
 
 type Screen = 'story' | 'home' | 'memories' | 'awards' | 'nominate' | 'vote' | 'reveal' | 'break' | 'closing' | 'hall' | 'wrapped' | 'archive';
-type Props = { games: Game[]; initialYear?: number; onClose: () => void };
+type Props = { games: Game[]; startSample?: boolean; initialYear?: number; onClose: () => void };
 
 function Cover({ game, big = false }: { game: Game; big?: boolean }) {
   const size = big ? 'w-32 h-40 rounded-2xl shadow-xl' : 'w-12 h-14 rounded-lg';
   return <div className={'rw-cover relative grid place-items-center shrink-0 overflow-hidden ' + size}>
-    <span className="text-xl font-serif">{game.name.slice(0,1)}</span>
-    {game.thumbnail && <img alt="" className="absolute inset-0 object-cover w-full h-full" src={game.thumbnail}
-      onError={e => { e.currentTarget.hidden = true; }} />}
+    <GameArt game={game}/>
   </div>;
 }
 
@@ -42,7 +47,7 @@ function Nominee({ entry, year, draft }: { entry: Entry; year: number; draft: Dr
       <p className="font-semibold">{entry.game.name}</p>
       <p className="text-white/60 text-xs mt-1">{entry.hours.toFixed(1)}h · {count(entry.sessions, 'session')}
         {!!entry.game.rating && ' · ' + entry.game.rating + '/10'}
-        {!!wins.length && ' · ' + wins.length + ' prior wins'}</p>
+        {!!wins.length && ' · ' + count(wins.length,'prior win')}</p>
       <p className="text-xs text-violet-200">{draft.memories[entry.game.id]?.tags.join(' · ')}</p>
     </div>
   </>;
@@ -52,8 +57,33 @@ function storageKey(uid: string, year: number) {
   return 'ga-rewind-v1:' + uid + ':' + year;
 }
 
-export function GameRewind({ games, initialYear, onClose }: Props) {
+export function GameRewind({ games, initialYear, onClose, startSample = false }: Props) {
   const context = useContext(RewindContext)!;
+  const [sample, setSample] = useState(startSample);
+  const sampleYear = new Date().getFullYear()-1;
+  const demoKey = storageKey(context.userId + ':demo', sampleYear) + ':wins';
+  function loadDemo() {
+    const seed = rewindSamples();
+    try {
+      const saved = JSON.parse(localStorage.getItem(demoKey) || '{}');
+      for (const g of seed) if (Array.isArray(saved[g.id])) g.awards = saved[g.id];
+    } catch { /* Samples can still run without storage. */ }
+    return seed;
+  }
+  const [demoGames, setDemoGames] = useState<Game[]>(() => startSample ? loadDemo() : []);
+  function toggleSamples() {
+    if (!sample && !demoGames.length) setDemoGames(loadDemo());
+    setSample(!sample);
+  }
+  const sandbox = {
+    ...context, userId: context.userId + ':demo', rankings: [], onAward: () => {},
+    save: async (updates: ReturnType<typeof awardChanges>) => {
+      const next = demoGames.map(g => ({...g, ...updates.find(u=>u.id===g.id)?.changes}));
+      setDemoGames(next);
+      try { localStorage.setItem(demoKey, JSON.stringify(Object.fromEntries(next.map(g=>[g.id,g.awards])))); }
+      catch { /* Season displays its own storage warning. */ }
+    },
+  };
   const modal = useRef<HTMLDialogElement>(null);
   const years = useMemo(() => {
     const found = new Set([new Date().getFullYear()]);
@@ -67,6 +97,7 @@ export function GameRewind({ games, initialYear, onClose }: Props) {
     } catch { /* draft warning below */ }
     return [...found].sort((a,b) => b-a);
   }, [games, context.userId]);
+  const [demoYear,setDemoYear] = useState(sampleYear);
   const [year, setYear] = useState(initialYear ?? years.find(y => games.some(g => g.playLogs?.some(l => l.date.startsWith(y + '-')))) ?? years[0]);
   useEffect(() => {
     const dialog = modal.current!;
@@ -76,16 +107,22 @@ export function GameRewind({ games, initialYear, onClose }: Props) {
     return () => { dialog.close(); document.body.style.overflow = previous; };
   }, []);
   return <dialog className="rewind" aria-label="Game Rewind" ref={modal} onCancel={e => { e.preventDefault(); }}>
-    <Season key={storageKey(context.userId, year)} games={games} year={year} years={years} setYear={setYear}
-      onClose={onClose} startAwards={year === initialYear} />
+    <RewindContext.Provider value={sample ? sandbox : context}>
+      <Season key={storageKey(sample ? sandbox.userId : context.userId, sample ? demoYear : year)}
+        games={sample ? demoGames : games} year={sample ? demoYear : year}
+        years={sample ? [sampleYear+1,sampleYear] : years} setYear={sample ? setDemoYear : setYear}
+        sample={sample} toggleSamples={toggleSamples} onClose={onClose} startAwards={!sample && year === initialYear} />
+    </RewindContext.Provider>
   </dialog>;
 }
 
-function Season({ games, year, years, setYear, onClose, startAwards }: Props & {
+function Season({ games, year, years, setYear, onClose, startAwards, sample, toggleSamples }: Props & {
+  sample: boolean; toggleSamples: () => void;
   year: number; years: number[]; setYear: (y: number) => void; startAwards: boolean;
 }) {
   const { userId, rankings, save, onAward, story } = useContext(RewindContext)!;
   const key = storageKey(userId, year);
+  const sound = useRewindSound();
   const data = useMemo(() => getYearInReviewFullData(games, year), [games, year]);
   const cats = useMemo(() => categories(data), [data]);
   const entries = data.gamesPlayed;
@@ -181,7 +218,10 @@ function Season({ games, year, years, setYear, onClose, startAwards }: Props & {
     if (draft.round && draft.round.category !== cat.id && !window.confirm('This will replace the other unfinished vote. Continue?')) return;
     const pick = ranked.find(e => selection.includes(e.game.id))!;
     let prediction: Prediction = { id: pick.game.id, source: 'Stats',
-      reason: 'Top match in the nomination ranking · ' + pick.hours.toFixed(1) + 'h across ' + count(pick.sessions,'session') + '.' };
+      reason: draft.memories[pick.game.id]?.tags.includes(cat.tag)
+        ? 'You tagged this one “' + cat.tag + '”. A strong hint for ' + cat.label + '.'
+        : 'You gave it ' + pick.hours.toFixed(1) + 'h across ' + count(pick.sessions,'session') +
+          (pick.game.rating ? ' and rated it ' + pick.game.rating + '/10.' : '.') };
     setBusy(true);
     if (gemini) {
       try { prediction = await predict(year, cat, list, draft.memories); }
@@ -214,6 +254,7 @@ function Season({ games, year, years, setYear, onClose, startAwards }: Props & {
         places: final ? podium(round.ids, round.votes, id) : undefined };
       patch({ round: undefined, ballots: { ...draft.ballots, [cat.id]: result },
         skipped: draft.skipped.filter(c => c !== cat.id), ...(final && winner?.id !== id ? { letter: '' } : {}) });
+      sound.win(final);
       setScreen('reveal');
     } catch { setError('Could not save your pick. Please retry.'); }
     finally { setBusy(false); }
@@ -234,49 +275,36 @@ function Season({ games, year, years, setYear, onClose, startAwards }: Props & {
   </label>;
   const host = (list: Entry[], topic: string, suggestion: string) =>
     <RewindHost key={topic} year={year} entries={list} memories={draft.memories} topic={topic} suggestion={suggestion} />;
-  if (screen === 'story' && story) return story(year, () => setScreen('home'), () => setScreen('awards'));
+  if (screen === 'story' && story) return story(year, () => setScreen('home'), () => setScreen('awards'), games);
   const main = screen === 'home';
-  return <div ref={top} className="max-w-xl mx-auto px-4 pb-16">
-    <div className="flex items-center justify-between py-5 gap-3">
+  return <div ref={top} className="rw-shell">
+    <div className="rw-nav">
       <button className="flex items-center gap-2 font-semibold" disabled={busy} onClick={() => setScreen('home')}>
         <Rewind size={18} className="text-amber-200" /> Game Rewind
       </button>
-      <select aria-label="Year" value={year} disabled={busy} onChange={e => setYear(+e.target.value)} className="rw-field ml-auto text-sm">
+      <button className="rw-demo" disabled={busy} onClick={toggleSamples}>{sample ? 'Exit demo' : 'Try sample year'}</button>
+      <button aria-label={sound.enabled ? 'Mute sounds' : 'Enable sounds'} title="Sound effects" onClick={sound.toggle}>{sound.enabled?<Volume2 size={18}/>:<VolumeX size={18}/>}</button>
+      <select aria-label="Year" value={year} disabled={busy} onChange={e => setYear(+e.target.value)} className="rw-field text-sm">
         {years.map(y => <option key={y}>{y}</option>)}
       </select>
       <button aria-label="Close Game Rewind" className="p-2" disabled={busy} onClick={onClose}><X size={20}/></button>
     </div>
+    {sample && <p className="rw-notice">Sample mode · Your library stays untouched</p>}
     {error && <p role="alert">{error}</p>}
     {storageError && <p role="alert">Device storage unavailable. Local notes and ceremony progress may be lost.</p>}
     {!main && <button disabled={busy} className="text-sm text-violet-200 mb-3" onClick={() => {
       setError('');
       setScreen(['nominate','vote','break','reveal','closing'].includes(screen) ? 'awards' : 'home');
     }}>← {['nominate','vote','break','reveal','closing'].includes(screen) ? 'Awards Night' : 'Rewind'}</button>}
-    <motion.div key={screen + index} initial={{opacity:0,y:8}} animate={{opacity:1,y:0}} className="space-y-4">
+    <motion.div key={screen + index} initial={{opacity:0,y:8}} animate={{opacity:1,y:0}} className={'space-y-4 rw-stage rw-' + screen}>
     {main && <>
-      {title('The ' + year + ' edition', 'Your year in games', entries.length ? count(data.daysActive, 'day') + ' played · ' + count(data.totalSessions, 'session') : 'No play logs this year. Try a different year or log a session.')}
-      {!!entries.length && <>
-        <div className="rw-panel">
-          <div className="flex gap-4 items-center">
-            <Cover game={entries[0].game} />
-            <div><p className="rw-caption">Most played · {entries[0].hours.toFixed(1)}h</p>
-              <p className="text-xl font-bold">{entries[0].game.name}</p></div>
-          </div>
-          <div className="flex gap-1.5 items-end h-24 my-4" aria-label="Monthly hours">
-            {data.monthBreakdown.map(m => <div key={m.monthKey} className="flex-1 text-center text-xs text-white/60" title={m.monthLabel + ' · ' + m.hours.toFixed(1) + 'h'}>
-              <div className="rounded-t bg-gradient-to-t from-violet-600 to-amber-200 mb-1" style={{height: 2 + 68*m.hours/(data.peakMonth?.hours || 1)}} />
-              {m.monthLabel[0]}</div>)}
-          </div>
-          <p className="text-sm text-white/70">{count(entries.length, 'game')} · {data.totalHours.toFixed(1)}h · {data.completedGames.length} finished {data.peakMonth && '· Peak in ' + data.peakMonth.monthLabel}</p>
-        </div>
-        {story && <button className="rw-chip w-full" onClick={() => setScreen('story')}>▶　Play the full year recap</button>}
-        {action('01　Tag memories', tagged + ' of ' + entries.length + ' games · Shape your nominations', () => setScreen('memories'))}
-        {action('02　Awards Night', completed + ' of ' + cats.length + ' awarded · ' + (winners[GOTY]?.name || 'Your votes decide'), () => setScreen('awards'))}
-        {action('03　Create Wrapped', 'Preview and share your story cards', () => setScreen('wrapped'))}
-      </>}
+      {entries.length ? <ArcadeHome data={data} tagged={tagged} awarded={completed} total={cats.length}
+        champion={winners[GOTY]?.name} go={setScreen} play={story ? () => setScreen('story') : undefined} /> :
+        <Banner year={year}><button className="rw-btn" onClick={toggleSamples}>Try sample year</button></Banner>}
+      {!entries.length && <p>No sessions logged in {year}. Pick a different year or try a sample.</p>}
       {!!draft.archive?.length && action('Replay saved Wrapped', 'Frozen on this device', () => setScreen('archive'))}
       {action('Hall of Fame', 'Your champions through the years', () => setScreen('hall'))}
-      <p className="text-white/55 text-xs">Winners save to your game library. Tags, letters, predictions and Wrapped snapshots save on this device for this profile.</p>
+      <p className="text-white/55 text-xs">{sample ? 'Sample awards stay on this device, separate from your games.' : 'Winners save to your game library. Tags, letters, predictions and Wrapped snapshots save on this device for this profile.'}</p>
     </>}
     {screen === 'memories' && current && <>
       {title('Memory lane · ' + (memoryIndex+1) + ' / ' + entries.length, current.name)}
@@ -295,13 +323,16 @@ function Season({ games, year, years, setYear, onClose, startAwards }: Props & {
         {memoryIndex + 1 < entries.length && <button className="rw-btn" onClick={() => setMemoryIndex(memoryIndex+1)}>Next game →</button>}</div>
     </>}
     {screen === 'awards' && <>
-      {title(year + ' · ' + completed + '/' + cats.length + ' awarded', 'Awards Night', 'Eight awards, one wild card and your Game of the Year. Skip any category or revisit a decision.')}
-      {host(entries.slice(0,10), 'Opening night', 'Open the show with a playful monologue about my top games.')}
-      <button className="rw-btn w-full" onClick={() => open(draft.round ? cats.findIndex(c => c.id === draft.round?.category) : firstOpen)}>
+      <Banner year={year} night>
+      <button className="rw-btn" onClick={() => open(draft.round ? cats.findIndex(c => c.id === draft.round?.category) : firstOpen)}>
         {draft.round ? 'Resume sealed vote' : firstOpen < 0 ? 'See results' : completed ? 'Continue ceremony' : 'Start ceremony'}</button>
-      <div className="divide-y divide-white/10">{cats.map((c,i) => <button key={c.id} onClick={() => open(i)} className="flex items-center gap-3 w-full py-3 text-left">
-        <span className="text-2xl">{c.icon}</span>
-        <span className="flex-1">{c.label}<span className="block text-white/55 text-xs">{winners[c.id]?.name || (draft.skipped.includes(c.id) ? 'Skipped' : c.prompt)}</span></span>
+      </Banner>
+      <div className="rw-progress"><span style={{width: completed/cats.length*100+'%'}}/></div>
+      <div className="rw-heading"><h3>{year} ballot</h3><span className="rw-caption">{completed} / {cats.length} awarded</span></div>
+      {host(entries.slice(0,10), 'Opening night', 'Open the show with a playful monologue about my top games.')}
+      <div className="rw-ballot">{cats.map((c,i) => <button key={c.id} onClick={() => open(i)} className="flex items-center gap-3 w-full py-3 text-left">
+        <div className="rw-square">{winners[c.id] ? <GameArt game={winners[c.id]}/> : <World tile={[8,6,11,14,13,7,10,2,5,4][i]}/>}</div>
+        <span className="flex-1"><b>{c.icon} {c.label}</b><span className="block text-white/55 text-xs">{winners[c.id]?.name || (draft.skipped.includes(c.id) ? 'Skipped' : c.prompt)}</span></span>
         <ChevronRight size={16} /></button>)}</div>
       <button className="rw-chip" onClick={() => setScreen('closing')}>See results</button>
     </>}
@@ -309,7 +340,7 @@ function Season({ games, year, years, setYear, onClose, startAwards }: Props & {
       {title(final ? 'Grand finale' : 'Award ' + (index + 1) + ' / ' + cats.length, cat.icon + ' ' + cat.label, cat.prompt)}
       {winner && <p>Current winner · {winner.name}</p>}
       <p className="text-sm text-white/60">Tap to edit the shortlist. {final && 'Quarterly winners qualify automatically. Choose up to five, or keep all qualifiers.'}</p>
-      <div className="space-y-2">
+      <div className="rw-deck">
         {nominees(selection).map(e => <button key={e.game.id} aria-pressed="true" disabled={busy}
           className="rw-panel flex w-full items-center gap-3 text-left" onClick={() => setSelection(selection.filter(id => id !== e.game.id))}>
           <Nominee entry={e} year={year} draft={draft}/><span className="ml-auto">−</span></button>)}
@@ -337,12 +368,14 @@ function Season({ games, year, years, setYear, onClose, startAwards }: Props & {
       {!pair.length && final && round.votes.length > 0 && <div className="rw-panel">
         <p className="rw-caption">Suggested podium · ties use shortlist order</p>
         {podium(round.ids, round.votes).map((id,i) => <p key={id}>{i+1}. {names(id)}</p>)}</div>}
+      <div className={pair.length ? 'rw-deck duel' : 'rw-deck'}>
       {nominees(pair.length ? pair : round.ids).map(e => <button key={e.game.id} disabled={busy}
         className="rw-panel flex items-center gap-3 w-full text-left" onClick={() => pair.length ?
           patch({ round: { ...round, votes: [...round.votes,e.game.id] } }) : choose(e.game.id)}>
         <Nominee entry={e} year={year} draft={draft} />
         <span className="text-amber-200 ml-auto text-sm">{pair.length ? 'Pick' : final ? 'Crown' : 'Award'}</span>
       </button>)}
+      </div>
       {cat.id === 'moment' && nominees(round.ids).map(({game}) => draft.memories[game.id]?.note &&
         <blockquote key={game.id} className="text-sm text-white/70">{game.name} · {draft.memories[game.id].note}</blockquote>)}
       {!pair.length && host(nominees(round.ids), cat.label, final ? 'Give each finalist a short tribute.' : 'Make the case for each nominee.')}
@@ -350,7 +383,8 @@ function Season({ games, year, years, setYear, onClose, startAwards }: Props & {
       <button className="rw-chip" disabled={busy} onClick={() => { patch({round: undefined}); setSelection(round.ids); setScreen('nominate'); }}>Edit shortlist</button>
     </>}
     {screen === 'reveal' && winner && ballot && <>
-      <div className="text-center space-y-4 py-5">
+      <div className="rw-winner text-center space-y-4 py-5">
+        <Sparkles celebrate/>
         <div className="rw-caption">{cat.label}　/　{year}</div>
         {ballot.places?.slice(1).reverse().map((id,i,arr) => <motion.p key={id} initial={{opacity:0}} animate={{opacity:1}} transition={{delay:i*.35}}>
           {arr.length-i === 2 ? '🥉' : '🥈'} {names(id)}</motion.p>)}
@@ -367,7 +401,8 @@ function Season({ games, year, years, setYear, onClose, startAwards }: Props & {
       <button className="rw-btn w-full" onClick={() => pause ? setScreen('break') : next()}>{final ? 'Closing credits' : 'Continue →'}</button>
     </>}
     {screen === 'break' && pause && <>
-      {title('Intermission　/　' + pause[0], pause[1], pause[2])}
+      <div className="rw-interlude"><World tile={index===1?2:index===4?0:7}/><span className="rw-dim"/>
+      {title('Intermission　/　' + pause[0], pause[1], pause[2])}</div>
       <button className="rw-btn" onClick={next}>Back to the show →</button>
     </>}
     {screen === 'closing' && <>

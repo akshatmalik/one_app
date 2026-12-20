@@ -1,4 +1,5 @@
 // Run with node_modules/.bin/tsx --test scripts/game-rewind.test.ts
+import { rewindSamples } from '../app/apps/game-analytics/data/rewind-samples';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getYearInReviewFullData } from '../app/apps/game-analytics/lib/calculations';
@@ -78,4 +79,33 @@ test('Wrapped distinguishes playtime from the crown and excludes private content
   assert.ok(slides[0].rows.includes('Most played · ' + a.name));
   assert.ok(slides[0].rows.includes('🏆 GOTY · ' + b.name));
   assert.ok(!JSON.stringify(slides).includes('secret'));
+});
+
+test('sample mode fills the last full calendar year without future play or double counting', () => {
+  const seed = rewindSamples(new Date(2027, 1, 3));
+  const previous = getYearInReviewFullData(seed, 2026);
+  assert.equal(previous.uniqueGames, 18);
+  assert.ok(previous.monthBreakdown.every(month => month.hours > 0));
+  assert.ok(previous.completedGames.length >= 8);
+  assert.ok(previous.longestStreak >= 10);
+  assert.ok(previous.totalSessions >= 250);
+  assert.ok(previous.gamesPlayed.some(e=>e.game.playLogs?.some(l=>l.context==='couch-co-op')));
+  assert.deepEqual([1,4,7].map(i=>!!intermission(previous,i)),[true,true,true]);
+  const logs = seed.flatMap(g=>g.playLogs || []);
+  assert.equal(new Set(logs.map(l=>l.id)).size,logs.length);
+  assert.ok(seed.every(g=>g.hours===0 && g.datePurchased! <= '2027-02-03'));
+  assert.ok(logs.every(l=>l.date <= '2027-02-03' && new Date(l.date).toISOString().startsWith(l.date)));
+  assert.ok(getYearInReviewFullData(seed,2027).hasData);
+});
+
+test('a completed sample season includes four eligible quarter champions and fresh purchases', () => {
+  const seed = rewindSamples(new Date(2026,11,31));
+  for (const y of [2025,2026]) {
+    const data = getYearInReviewFullData(seed,y);
+    const qualified = data.gamesPlayed.filter(e => e.game.awards?.some(a=>a.periodKey.startsWith(y+'-Q')));
+    assert.equal(qualified.length,4);
+    assert.ok(data.gamesPurchased.length > 3);
+    assert.ok(data.abandonedGames.length > 0);
+    assert.equal(categories(data)[8].label,'The Long Haul');
+  }
 });

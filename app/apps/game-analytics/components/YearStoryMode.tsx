@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, Play, Pause } from 'lucide-react';
+import { World, GameArt, Sparkles } from './RewindArcade';
 import { categories } from '../lib/rewind';
 import { ShareButton } from './ShareButton';
 import { Game } from '../lib/types';
@@ -39,6 +40,7 @@ interface YearStoryModeProps {
 }
 
 export function YearStoryMode({ data, allGames, onClose, onAwards, yearTitle, chapterTitles, updateGame }: YearStoryModeProps) {
+  const [playing, setPlaying] = useState(false);
   const [currentScreen, setCurrentScreen] = useState(0);
   const screenCaptureRef = useRef<HTMLDivElement>(null);
   const [direction, setDirection] = useState(0);
@@ -91,9 +93,10 @@ export function YearStoryMode({ data, allGames, onClose, onAwards, yearTitle, ch
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const champion = allGames.find(g => g.id === yearPicks.game_of_year);
   const screens = [
     // ─── ACT 1: THE YEAR OPENS ───
-    <YearTitleScreen key="title" data={data} yearTitle={yearTitle} aiBlurb={aiBlurbs['year-opening']?.text} />,
+    <YearTitleScreen key="title" data={data} yearTitle={yearTitle} />,
     <YearInNumbersScreen key="numbers" data={data} />,
     <YearAIBlurbScreen key="ai-opening" blurb={aiBlurbs['year-opening']?.text || null} type="year-opening" isLoading={isLoadingAI && !aiBlurbs['year-opening']} year={data.year} />,
     <YearChaptersScreen key="chapters" data={data} chapterTitles={chapterTitles} />,
@@ -126,22 +129,37 @@ export function YearStoryMode({ data, allGames, onClose, onAwards, yearTitle, ch
         onOpenAwardsHub={onAwards ?? (() => setShowAwardsHub(true))}
       />
     ) : null,
+    champion && (
+      <div key="champion" className="rw-winner relative max-w-md w-full text-center">
+        <Sparkles celebrate/>
+        <p className="rw-caption">★　Game of the Year　★</p>
+        <div className="rw-square mx-auto my-6" style={{width:'55%'}}><GameArt game={champion}/></div>
+        <h2 className="rw-title">{champion.name}</h2>
+      </div>
+    ),
     <YearAIBlurbScreen key="ai-closing" blurb={aiBlurbs['year-closing']?.text || null} type="year-closing" isLoading={isLoadingAI && !aiBlurbs['year-closing']} year={data.year} />,
     <YearClosingScreen key="closing" data={data} yearTitle={yearTitle} />,
   ].filter(Boolean);
 
   totalScreensRef.current = screens.length;
   const totalScreens = screens.length;
+  useEffect(() => {
+    if (!playing || showAwardsHub) return;
+    if (currentScreen >= totalScreens - 1) { setPlaying(false); return; }
+    const timer = window.setTimeout(goToNext, 7500);
+    return () => window.clearTimeout(timer);
+  }, [playing,currentScreen,totalScreens,showAwardsHub,goToNext]);
 
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
+      if (showAwardsHub || (e.key === ' ' && e.target instanceof HTMLButtonElement)) return;
       if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); goToNext(); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); goToPrevious(); }
       else if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyPress);
     return () => window.removeEventListener('keydown', handleKeyPress);
-  }, [goToNext, goToPrevious, onClose]);
+  }, [goToNext, goToPrevious, onClose, showAwardsHub]);
 
   // Lock body scroll while modal is open
   useEffect(() => {
@@ -168,38 +186,27 @@ export function YearStoryMode({ data, allGames, onClose, onAwards, yearTitle, ch
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.15 }}
-      className="fixed inset-0 z-[60] bg-[#050508] overflow-hidden"
+      className="rw-story fixed inset-0 z-[60] bg-[#050508] overflow-hidden"
     >
-      {/* Subtle starfield bg */}
-      <div className="absolute inset-0 opacity-30" style={{ background: 'radial-gradient(ellipse at 20% 50%, rgba(245,158,11,0.08) 0%, transparent 50%), radial-gradient(ellipse at 80% 20%, rgba(168,85,247,0.08) 0%, transparent 50%)' }} />
-
-      <button onClick={onClose} className="absolute top-4 right-4 z-50 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors backdrop-blur-sm">
-        <X size={24} className="text-white" />
-      </button>
-
-      {/* Share current screen */}
-      <div className="absolute top-4 left-4 z-50">
-        <ShareButton targetRef={screenCaptureRef} filename={`year-recap-${currentScreen + 1}`} variant="compact" />
+      <div className="rw-story-controls">
+        <ShareButton targetRef={screenCaptureRef} filename={`year-recap-${data.year}-${currentScreen + 1}`} variant="compact" />
+        <div className="rw-track">
+          {screens.map((_,i) => <button key={i} aria-label={'Go to slide '+(i+1)}
+            onClick={()=>{setDirection(i>currentScreen?1:-1);setCurrentScreen(i);}}>
+            <i className={i===currentScreen?'current':i<currentScreen?'past':''}/>
+          </button>)}
+        </div>
+        <button onClick={onClose} aria-label="Close recap"><X size={22}/></button>
       </div>
-
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 px-4 max-w-[80%] overflow-x-auto">
-        {screens.map((_, i) => (
-          <button key={i} onClick={() => { setDirection(i > currentScreen ? 1 : -1); setCurrentScreen(i); }} className="group shrink-0">
-            <div className={`h-1.5 rounded-full transition-all duration-300 ${i === currentScreen ? 'bg-amber-400 w-8' : i < currentScreen ? 'bg-amber-400/40 w-4' : 'bg-white/15 w-4'} group-hover:bg-amber-400/70`} />
-          </button>
-        ))}
+      <div className="rw-story-controls rw-story-bottom">
+        <button aria-label="Previous slide" disabled={!currentScreen} onClick={goToPrevious}><ChevronLeft/></button>
+        <span>{currentScreen+1} / {totalScreens}</span>
+        <button onClick={() => {if (currentScreen===totalScreens-1) setCurrentScreen(0); setPlaying(!playing);}}>
+          {playing?<Pause size={16}/>:<Play size={16}/>} {playing?'Pause':'Autoplay'}
+        </button>
+        <button aria-label={currentScreen===totalScreens-1?'Finish':'Next slide'}
+          onClick={currentScreen===totalScreens-1 ? onClose : goToNext}>{currentScreen===totalScreens-1?'Done':<ChevronRight/>}</button>
       </div>
-
-      {currentScreen > 0 && (
-        <button onClick={goToPrevious} className="absolute left-4 top-1/2 -translate-y-1/2 z-50 p-3 rounded-full bg-white/10 hover:bg-white/20 transition-all backdrop-blur-sm flex items-center justify-center">
-          <ChevronLeft size={24} className="text-white" />
-        </button>
-      )}
-      {currentScreen < totalScreens - 1 && (
-        <button onClick={goToNext} className="absolute right-4 top-1/2 -translate-y-1/2 z-50 p-3 rounded-full bg-white/10 hover:bg-white/20 transition-all backdrop-blur-sm flex items-center justify-center">
-          <ChevronRight size={24} className="text-white" />
-        </button>
-      )}
 
       <div className="h-full w-full cursor-pointer" onClick={guardClick(handleClick)}>
         <AnimatePresence initial={false} custom={direction} mode="wait">
@@ -213,21 +220,14 @@ export function YearStoryMode({ data, allGames, onClose, onAwards, yearTitle, ch
             animate="center"
             exit="exit"
             transition={{ x: { type: 'spring', stiffness: 300, damping: 30 }, opacity: { duration: 0.2 } }}
-            className="h-full w-full flex items-center justify-center p-4 pt-14 pb-16 md:p-8 md:pt-16 overflow-y-auto"
+            className="rw-story-page"
           >
-            {screens[currentScreen]}
+            <World tile={[13,0,5,10,15,4,12,2,1,6,7,11,9,8,14,3][currentScreen%16]}/>
+            <div className={'rw-slide-content' + (currentScreen===0 ? ' opening' : '')}>
+              {screens[currentScreen]}
+            </div>
           </motion.div>
         </AnimatePresence>
-      </div>
-
-      {currentScreen === 0 && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 2.5 }} className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 text-white/30 text-sm">
-          Tap to continue
-        </motion.div>
-      )}
-
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 text-white/20 text-xs">
-        {currentScreen + 1} / {totalScreens}
       </div>
 
       {showAwardsHub && updateGame && (
