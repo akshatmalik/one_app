@@ -104,6 +104,7 @@ export function GameRewind({ games, initialYear, onClose, startSample = false }:
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     dialog.showModal();
+    dialog.focus({ preventScroll: true });
     return () => { dialog.close(); document.body.style.overflow = previous; };
   }, []);
   return <dialog className="rewind" aria-label="Game Rewind" ref={modal} onCancel={e => { e.preventDefault(); }}>

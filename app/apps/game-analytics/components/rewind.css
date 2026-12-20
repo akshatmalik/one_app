@@ -206,3 +206,4 @@
 .rw-hand b {font:10px var(--pixel);background:#130a25; padding:6px;border-radius:5px;color:var(--gold);margin-bottom:auto}
 .rw-hand strong {font-size:clamp(12px,3.4vw,16px);line-height:1.12}
 .rw-hand span:last-child {color:var(--gold);font-size:12px}
+.rw-hand>div:nth-child(3) {align-items:flex-end; text-align:right}
