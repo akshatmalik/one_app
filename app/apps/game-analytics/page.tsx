@@ -913,7 +913,10 @@ export default function GameAnalyticsPage() {
 
   return (
     <RewindContext.Provider value={{ userId: user?.uid ?? 'local-user', rankings: allTimeRankings, save: updateManyGames, onAward: handleAwardGiven,
-      story: (year, onClose, onAwards, library) => <YearStoryMode data={getYearInReviewFullData(library, year)}
+      capsule: close => <TimeCapsuleModal games={games} sealed={timeCapsules.sealed} opened={timeCapsules.opened}
+        due={timeCapsules.due} onSeal={timeCapsules.seal} onOpenCapsule={timeCapsules.openCapsule}
+        onDelete={timeCapsules.removeCapsule} getOutcomes={timeCapsules.getOutcomes} onClose={close} />,
+      story: (year, onClose, onAwards, library, draft) => <YearStoryMode draft={draft} data={getYearInReviewFullData(library, year)}
         allGames={library} onClose={onClose} onAwards={onAwards} />,
     }}>
     <div className="min-h-[calc(100vh-60px)] flex flex-col">

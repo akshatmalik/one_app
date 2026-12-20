@@ -14,7 +14,7 @@ import { RewindHost } from './RewindHost';
 import { RewindWrapped } from './RewindWrapped';
 import { ArcadeHome, Banner, GameArt, Sparkles, World } from './RewindArcade';
 import { useRewindSound } from './useRewindSound';
-import { rewindSamples } from '../data/rewind-samples';
+import { rewindSamples, comparisonSamples } from '../data/rewind-samples';
 import '@fontsource/bungee/latin-400.css';
 import '@fontsource/press-start-2p/latin-400.css';
 import '@fontsource/space-grotesk/latin-400.css';
@@ -24,7 +24,8 @@ import './rewind.css';
 export const RewindContext = createContext<{
   userId: string;
   rankings: GameRanking[];
-  story?: (year: number, onClose: () => void, onAwards: () => void, library: Game[]) => React.ReactNode;
+  story?: (year: number, onClose: () => void, onAwards: () => void, library: Game[], draft: Draft) => React.ReactNode;
+  capsule?: (close: () => void) => React.ReactNode;
   save: (changes: ReturnType<typeof awardChanges>) => Promise<void>;
   onAward: (id: string, period: 'year') => void;
 } | null>(null);
@@ -63,7 +64,7 @@ export function GameRewind({ games, initialYear, onClose, startSample = false }:
   const sampleYear = new Date().getFullYear()-1;
   const demoKey = storageKey(context.userId + ':demo', sampleYear) + ':wins';
   function loadDemo() {
-    const seed = rewindSamples();
+    const seed = [...rewindSamples(), ...comparisonSamples(sampleYear-1)];
     try {
       const saved = JSON.parse(localStorage.getItem(demoKey) || '{}');
       for (const g of seed) if (Array.isArray(saved[g.id])) g.awards = saved[g.id];
@@ -76,7 +77,7 @@ export function GameRewind({ games, initialYear, onClose, startSample = false }:
     setSample(!sample);
   }
   const sandbox = {
-    ...context, userId: context.userId + ':demo', rankings: [], onAward: () => {},
+    ...context, capsule: undefined, userId: context.userId + ':demo', rankings: [], onAward: () => {},
     save: async (updates: ReturnType<typeof awardChanges>) => {
       const next = demoGames.map(g => ({...g, ...updates.find(u=>u.id===g.id)?.changes}));
       setDemoGames(next);
@@ -276,7 +277,7 @@ function Season({ games, year, years, setYear, onClose, startAwards, sample, tog
   </label>;
   const host = (list: Entry[], topic: string, suggestion: string) =>
     <RewindHost key={topic} year={year} entries={list} memories={draft.memories} topic={topic} suggestion={suggestion} />;
-  if (screen === 'story' && story) return story(year, () => setScreen('home'), () => setScreen('awards'), games);
+  if (screen === 'story' && story) return story(year, () => setScreen('home'), () => setScreen('awards'), games, draft);
   const main = screen === 'home';
   return <div ref={top} className="rw-shell">
     <div className="rw-nav">

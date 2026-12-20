@@ -94,3 +94,18 @@ export function rewindSamples(today = new Date()): Game[] {
   }
   return games;
 }
+
+// Only used as a comparison year inside the isolated demo.
+export function comparisonSamples(year:number):Game[] {
+  return ['Hades','Hollow Knight','Celeste','Ori','Firewatch','Disco Elysium',
+    'Titanfall 2','Bastion','Superhot','Transistor','Inside','Fez'].map((name,i)=>{
+    const id='previous-'+i;
+    const start=year+'-'+pad(i+1)+'-';
+    const playLogs=Array.from({length:10+i%5},(_,n)=>({
+      id:id+'-'+n,date:start+pad(2*n+1),hours:1+((i+n)%6)/2,
+    }));
+    return {id,name,playLogs,hours:0,price:10+i,rating:8,userId:'sample',startDate:start+'01',
+      createdAt:start+'01',datePurchased:start+'01',updatedAt:start+'28',
+      status:i%3?'Completed':'In Progress',...(i%3 && {endDate:start+'28'})};
+  });
+}

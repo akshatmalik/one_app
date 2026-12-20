@@ -1,3 +1,4 @@
+import { yearComparison, yearCutoff } from './full-rewind';
 import { Game, GameStatus, GameMetrics, AnalyticsSummary, TasteProfile, SessionMood, SessionContext, BudgetSettings, GamingGoal } from './types';
 
 /**
@@ -12742,10 +12743,11 @@ export interface YearInReviewFullData {
   biggestSurprise: { game: Game; reason: string } | null;
 }
 
-export function getYearInReviewFullData(games: Game[], year: number): YearInReviewFullData {
+export function getYearInReviewFullData(games: Game[], year: number, today = new Date()): YearInReviewFullData {
   const yearStr = year.toString();
-  const yearStart = new Date(year, 0, 1);
-  const yearEnd = new Date(year, 11, 31, 23, 59, 59);
+  const cutoff = yearStr + '-' + yearCutoff(year,today);
+  const within = (date?:string) => date?.startsWith(yearStr+'-') && date.slice(0,10)<=cutoff;
+  const elapsedDays = (Date.parse(cutoff)-Date.UTC(year,0,1))/86400000 + 1;
   const ownedGames = games.filter(g => g.status !== 'Wishlist');
 
   const gameHours: Record<string, number> = {};
@@ -12762,7 +12764,7 @@ export function getYearInReviewFullData(games: Game[], year: number): YearInRevi
 
   for (const game of ownedGames) {
     for (const log of game.playLogs ?? []) {
-      if (!log.date.startsWith(yearStr)) continue;
+      if (!within(log.date)) continue;
       totalHours += log.hours;
       totalSessions++;
       activeDays.add(log.date.substring(0, 10));
@@ -12839,7 +12841,7 @@ export function getYearInReviewFullData(games: Game[], year: number): YearInRevi
       qSessions += monthlySessions[mk] || 0;
       monthlyGamesMap[mk]?.forEach(id => qGames.add(id));
     }
-    qCompletions = ownedGames.filter(g => g.status === 'Completed' && g.endDate && g.endDate.startsWith(yearStr) && parseInt(g.endDate.substring(5, 7)) >= sm && parseInt(g.endDate.substring(5, 7)) <= em).length;
+    qCompletions = ownedGames.filter(g => g.status === 'Completed' && g.endDate && within(g.endDate) && parseInt(g.endDate.substring(5, 7)) >= sm && parseInt(g.endDate.substring(5, 7)) <= em).length;
     return { quarter: q, label: `Q${q}`, hours: qHours, sessions: qSessions, games: qGames.size, completions: qCompletions };
   });
 
@@ -12852,8 +12854,8 @@ export function getYearInReviewFullData(games: Game[], year: number): YearInRevi
 
   // Spending
   const gamesPurchased = ownedGames
-    .filter(g => g.datePurchased?.startsWith(yearStr))
-    .map(g => ({ game: g, price: g.price }));
+    .filter(g => within(g.datePurchased))
+    .map(g => ({ game: g, price: g.acquiredFree ? 0 : g.price }));
   const totalSpent = gamesPurchased.reduce((s, g) => s + g.price, 0);
   const avgPurchasePrice = gamesPurchased.length > 0 ? totalSpent / gamesPurchased.length : 0;
   const totalSaved = gamesPurchased.reduce((s, g) => {
@@ -12865,8 +12867,8 @@ export function getYearInReviewFullData(games: Game[], year: number): YearInRevi
   let bestDeal: { game: Game; costPerHour: number } | null = null;
   let bestValueGame: { game: Game; costPerHour: number } | null = null;
   let worstValueGame: { game: Game; costPerHour: number } | null = null;
-  for (const { game } of gamesPlayed) {
-    const h = getTotalHours(game);
+  for (const { game, hours: h } of gamesPlayed) {
+    if (game.acquiredFree) continue;
     if (h > 0 && game.price > 0) {
       const cph = game.price / h;
       if (!bestValueGame || cph < bestValueGame.costPerHour) bestValueGame = { game, costPerHour: cph };
@@ -12879,10 +12881,10 @@ export function getYearInReviewFullData(games: Game[], year: number): YearInRevi
   }
 
   // Completions, starts, abandonments
-  const completedGames = ownedGames.filter(g => g.status === 'Completed' && g.endDate?.startsWith(yearStr));
-  const newGamesStarted = ownedGames.filter(g => g.startDate?.startsWith(yearStr));
-  const abandonedGames = ownedGames.filter(g => g.status === 'Abandoned' && g.endDate?.startsWith(yearStr));
-  const completionRate = newGamesStarted.length > 0 ? (completedGames.length / newGamesStarted.length) * 100 : 0;
+  const completedGames = ownedGames.filter(g => g.status === 'Completed' && within(g.endDate));
+  const newGamesStarted = ownedGames.filter(g => within(g.startDate));
+  const abandonedGames = ownedGames.filter(g => g.status === 'Abandoned' && within(g.endDate));
+  const completionRate = newGamesStarted.length > 0 ? (newGamesStarted.filter(g=>completedGames.includes(g)).length / newGamesStarted.length) * 100 : 0;
 
   // Biggest day
   let biggestDay: { date: string; hours: number; games: string[] } | null = null;
@@ -12909,21 +12911,11 @@ export function getYearInReviewFullData(games: Game[], year: number): YearInRevi
 
   // Plot twists for this year
   const allTwists = getPlotTwists(games);
-  const plotTwists = allTwists.filter(t => t.date.startsWith(yearStr));
+  const plotTwists = allTwists.filter(t => within(t.date));
 
   // vs last year
-  let prevHours = 0; let prevSessions = 0; const prevGamesSet = new Set<string>(); let prevSpent = 0;
-  const prevYearStr = (year - 1).toString();
-  for (const game of ownedGames) {
-    for (const log of game.playLogs ?? []) {
-      if (log.date.startsWith(prevYearStr)) {
-        prevHours += log.hours; prevSessions++; prevGamesSet.add(game.id);
-      }
-    }
-    if (game.datePurchased?.startsWith(prevYearStr)) prevSpent += game.price;
-  }
-  const prevCompleted = ownedGames.filter(g => g.status === 'Completed' && g.endDate?.startsWith(prevYearStr)).length;
-  const hoursDiff = totalHours - prevHours;
+  const {previous} = yearComparison(ownedGames,year,today);
+  const hoursDiff = totalHours - previous.hours;
 
   // Fastest completion
   let fastestCompletion: { game: Game; days: number } | null = null;
@@ -12937,8 +12929,8 @@ export function getYearInReviewFullData(games: Game[], year: number): YearInRevi
   // Biggest surprise: cheap + high rating
   let biggestSurprise: { game: Game; reason: string } | null = null;
   for (const g of gamesPurchased) {
-    if (g.game.price <= 20 && g.game.rating >= 8 && getTotalHours(g.game) >= 10) {
-      if (!biggestSurprise) biggestSurprise = { game: g.game, reason: `$${g.game.price} for a ${g.game.rating}/10 masterpiece` };
+    if (g.price <= 20 && g.game.rating >= 8 && gameHours[g.game.id] >= 10) {
+      if (!biggestSurprise) biggestSurprise = { game: g.game, reason: `$${g.price} for a ${g.game.rating}/10 masterpiece` };
     }
   }
 
@@ -12951,7 +12943,7 @@ export function getYearInReviewFullData(games: Game[], year: number): YearInRevi
     uniqueGames: gamesPlayedIds.size,
     daysActive: activeDays.size,
     avgSessionLength: totalSessions > 0 ? totalHours / totalSessions : 0,
-    hoursPerDay: activeDays.size > 0 ? totalHours / 365 : 0,
+    hoursPerDay: activeDays.size > 0 ? totalHours / elapsedDays : 0,
     gamesPlayed,
     topGame,
     top10Games,
@@ -12979,10 +12971,10 @@ export function getYearInReviewFullData(games: Game[], year: number): YearInRevi
     plotTwists,
     vsLastYear: {
       hoursDiff,
-      sessionsDiff: totalSessions - prevSessions,
-      gamesDiff: gamesPlayedIds.size - prevGamesSet.size,
-      spendingDiff: totalSpent - prevSpent,
-      completionsDiff: completedGames.length - prevCompleted,
+      sessionsDiff: totalSessions - previous.sessions,
+      gamesDiff: gamesPlayedIds.size - previous.played,
+      spendingDiff: totalSpent - previous.spent,
+      completionsDiff: completedGames.length - previous.finished,
       trend: hoursDiff > 5 ? 'up' : hoursDiff < -5 ? 'down' : 'same',
     },
     fastestCompletion,

@@ -1,16 +1,18 @@
 'use client';
 
+import { hoursLabel } from '../../lib/full-rewind';
+
 import { motion } from 'framer-motion';
 import type { YearInReviewFullData } from '../../lib/calculations';
 import { GameArt, Sparkles } from '../RewindArcade';
 
-interface Props { data: YearInReviewFullData; yearTitle?: string; }
+interface Props { data: YearInReviewFullData; yearTitle?: string; spending:boolean; onSpending:(value:boolean)=>void; }
 
-export function YearTitleScreen({ data, yearTitle }: Props) {
+export function YearTitleScreen({ data, yearTitle, spending, onSpending }: Props) {
   return <div className="rw-intro">
     <Sparkles/>
     <motion.div initial={{y:25,opacity:0}} animate={{y:0,opacity:1}}>
-      <p>{yearTitle || 'Your year in games'}</p>
+      <p>{yearTitle || 'Full Rewind · Your year in games'}</p>
       <h1>{data.year}</h1>
     </motion.div>
     <div className="rw-hand">
@@ -22,13 +24,16 @@ export function YearTitleScreen({ data, yearTitle }: Props) {
           transition={{delay:.15+i*.12,type:'spring',damping:14}} style={{zIndex:3-middle}}>
           <GameArt game={game}/>
           <span className="rw-dim"/>
-          <b>#{middle+1}</b><strong>{game.name}</strong><span>{+hours.toFixed(1)}h</span>
+          <b>#{middle+1}</b><strong>{game.name}</strong><span>{hoursLabel(hours)}</span>
         </motion.div>;
       })}
     </div>
     <motion.p initial={{opacity:0}} animate={{opacity:1}} transition={{delay:.65}}>
-      {data.totalHours.toFixed(0)} hours across {data.uniqueGames} {data.uniqueGames===1?'game':'games'}<br/>
+      {hoursLabel(data.totalHours)} across {data.uniqueGames} {data.uniqueGames===1?'game':'games'}<br/>
       <span>{data.daysActive} days played · {data.completedGames.length} finished</span>
     </motion.p>
+    <label className="fr-toggle" data-share-hide="true">
+      <input type="checkbox" checked={spending} onChange={e=>onSpending(e.target.checked)}/> Include spending
+    </label>
   </div>;
 }

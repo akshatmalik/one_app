@@ -1,5 +1,7 @@
 'use client';
 
+import { hoursLabel } from '../../lib/full-rewind';
+
 import { GameArt } from '../RewindArcade';
 import { motion } from 'framer-motion';
 import { Gamepad2 } from 'lucide-react';
@@ -20,7 +22,7 @@ export function YearTop10Screen({ data }: Props) {
         animate={{ opacity: 1 }}
         className="text-xs font-bold uppercase tracking-widest text-white/40 mb-2 text-center"
       >
-        Top 10 Games of {data.year}
+        Top {games.length} Games of {data.year}
       </motion.h2>
       <motion.p
         initial={{ opacity: 0 }}
@@ -31,14 +33,14 @@ export function YearTop10Screen({ data }: Props) {
         Your definitive ranked list, by hours played
       </motion.p>
 
-      <div className="space-y-2">
+      <div className="space-y-1">
         {games.map((g, i) => (
           <motion.div
             key={g.game.id}
             initial={{ opacity: 0, x: -20 }}
             animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.15 + i * 0.07, type: 'spring' }}
-            className="flex items-center gap-3 p-2.5 bg-white/[0.02] rounded-xl border border-white/5 hover:bg-white/[0.04] transition-colors"
+            transition={{ delay: 0.08 + i * 0.04, type: 'spring' }}
+            className="flex items-center gap-2 p-1.5 bg-white/[0.02] rounded-xl border border-white/5 hover:bg-white/[0.04] transition-colors"
           >
             {/* Rank */}
             <div className={`w-7 text-center font-black text-sm ${RANK_COLORS[i]} shrink-0`}>
@@ -63,7 +65,7 @@ export function YearTop10Screen({ data }: Props) {
                   className={`h-full rounded-full ${i === 0 ? 'bg-amber-400' : i < 3 ? 'bg-purple-400' : 'bg-white/30'}`}
                 />
               </div>
-              <span className={`text-sm font-bold w-12 text-right ${RANK_COLORS[i]}`}>{g.hours.toFixed(0)}h</span>
+              <span className={`text-sm font-bold min-w-12 text-right ${RANK_COLORS[i]}`}>{hoursLabel(g.hours)}</span>
             </div>
           </motion.div>
         ))}

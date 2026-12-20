@@ -1,5 +1,7 @@
 'use client';
 
+import { hoursLabel, yearCutoff } from '../lib/full-rewind';
+
 import { useState } from 'react';
 import { ArrowUpRight, Check, Dices, Flame, Gamepad2, Headphones, Heart, Play, Trophy, X } from 'lucide-react';
 import type { YearInReviewFullData } from '../lib/calculations';
@@ -53,7 +55,7 @@ export function Banner({year, children, night=false}: {year: number; children: R
 
 export function Scoreboard({data}: {data: Year}) {
   return <div className="rw-score">
-    {[[data.totalHours.toFixed(1).replace(/\.0$/,'')+'h','Playtime'],[data.uniqueGames,'Games'],[data.daysActive,'Days played'],[data.completedGames.length,'Finished']].map(([value,label]) =>
+    {[[hoursLabel(data.totalHours),'Playtime'],[data.uniqueGames,'Games'],[data.daysActive,'Days played'],[data.completedGames.length,'Finished']].map(([value,label]) =>
       <div key={label}><strong>{value}</strong>{label}</div>)}
   </div>;
 }
@@ -61,8 +63,9 @@ export function Scoreboard({data}: {data: Year}) {
 function MonthExplorer({data}: {data: Year}) {
   const [key,setKey] = useState(data.peakMonth?.monthKey || data.monthBreakdown[0].monthKey);
   const month = data.monthBreakdown.find(m=>m.monthKey===key)!;
+  const cutoff = data.year+'-'+yearCutoff(data.year,new Date());
   const ranked = data.gamesPlayed.map(({game}) => {
-    const logs = game.playLogs?.filter(l => l.date.startsWith(key)) || [];
+    const logs = game.playLogs?.filter(l => l.date.startsWith(key) && l.date.slice(0,10)<=cutoff) || [];
     return {game,hours:logs.reduce((sum,l)=>sum+l.hours,0)};
   }).filter(e=>e.hours>0).sort((a,b)=>b.hours-a.hours);
   return <section className="rw-panel rw-months">

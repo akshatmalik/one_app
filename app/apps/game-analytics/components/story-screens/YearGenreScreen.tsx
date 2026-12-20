@@ -1,5 +1,7 @@
 'use client';
 
+import { hoursLabel } from '../../lib/full-rewind';
+
 import { motion } from 'framer-motion';
 import { YearInReviewFullData } from '../../lib/calculations';
 
@@ -31,7 +33,7 @@ export function YearGenreScreen({ data }: Props) {
             <div className="flex items-center justify-between mb-1">
               <span className="text-sm text-white/70 font-medium">{g.genre}</span>
               <span className="text-sm font-bold" style={{ color: COLORS[i % COLORS.length] }}>
-                {g.percentage.toFixed(0)}% · {g.hours.toFixed(0)}h
+                {g.percentage.toFixed(0)}% · {hoursLabel(g.hours)}
               </span>
             </div>
             <div className="h-3 bg-white/5 rounded-full overflow-hidden">
@@ -63,7 +65,7 @@ export function YearGenreScreen({ data }: Props) {
       >
         <p className="text-sm text-white/60">
           {isObsessed
-            ? `${top.genre} wasn't just your favourite — it was your identity in ${data.year}. ${top.percentage.toFixed(0)}% of all hours.`
+            ? `${top.genre} wasn't just your favourite — it was your identity in ${data.year}. ${top.percentage.toFixed(0)}% of genre-tagged hours.`
             : `${genres.length} genres explored. You kept it varied in ${data.year}.`}
         </p>
       </motion.div>

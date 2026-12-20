@@ -1,18 +1,19 @@
 'use client';
 
+import { hoursLabel } from '../../lib/full-rewind';
+
 import { GameArt } from '../RewindArcade';
 import { motion } from 'framer-motion';
 import { Gamepad2, Clock, Zap, Star, DollarSign } from 'lucide-react';
 import { YearInReviewFullData } from '../../lib/calculations';
 
-interface Props { data: YearInReviewFullData; }
+interface Props { showSpending?:boolean; data: YearInReviewFullData; }
 
-export function YearGameOfYearScreen({ data }: Props) {
+export function YearGameOfYearScreen({ data, showSpending }: Props) {
   const top = data.topGame;
   if (!top) return null;
 
-  const totalGameHours = top.game.playLogs?.reduce((s, l) => s + l.hours, 0) || top.hours;
-  const cph = top.game.price > 0 && totalGameHours > 0 ? top.game.price / totalGameHours : null;
+  const cph = showSpending && !top.game.acquiredFree && top.game.price > 0 && top.hours > 0 ? top.game.price / top.hours : null;
 
   return (
     <div className="w-full max-w-lg mx-auto text-center">
@@ -74,7 +75,7 @@ export function YearGameOfYearScreen({ data }: Props) {
       >
         <div className="text-center">
           <div className="flex justify-center text-amber-400 mb-1"><Clock size={14} /></div>
-          <div className="text-2xl font-black text-amber-400">{top.hours.toFixed(0)}h</div>
+          <div className="text-2xl font-black text-amber-400">{hoursLabel(top.hours)}</div>
           <div className="text-xs text-white/30">hours</div>
         </div>
         <div className="w-px h-10 bg-white/10" />
