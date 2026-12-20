@@ -33,7 +33,7 @@ const HEADER_ALIASES: Record<string, string> = {
   status: 'status',
   price: 'price', cost: 'price',
   'total hours': 'hours', hours: 'hours', hoursplayed: 'hours', 'hours played': 'hours',
-  rating: 'rating', score: 'rating',
+  rating: 'rating', score: 'rating', 'rating confirmed': 'ratingConfirmed',
   platform: 'platform',
   genre: 'genre',
   franchise: 'franchise', series: 'franchise',
@@ -194,6 +194,7 @@ export function parseImportCSV(content: string, existingNames: Set<string>): Imp
       price: parseNumber(cells.price),
       hours: parseNumber(cells.hours),
       rating: parseNumber(cells.rating),
+      ratingConfirmed: cells.ratingConfirmed === 'true',
       status,
       platform: cells.platform?.trim() || undefined,
       genre: cells.genre?.trim() || undefined,
@@ -232,6 +233,7 @@ interface ImportJSONGame {
   baselineHours?: number;
   hours?: number;
   rating?: number;
+  ratingConfirmed?: boolean;
   platform?: string;
   genre?: string;
   franchise?: string;
@@ -270,6 +272,7 @@ function mapJSONGame(raw: ImportJSONGame): ImportedGameData {
     price: typeof raw.price === 'number' ? raw.price : 0,
     hours,
     rating: typeof raw.rating === 'number' ? raw.rating : 0,
+    ratingConfirmed: raw.ratingConfirmed === true,
     status,
     platform: raw.platform || undefined,
     genre: raw.genre || undefined,

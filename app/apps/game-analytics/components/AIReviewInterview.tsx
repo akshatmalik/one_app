@@ -1,10 +1,10 @@
 'use client';
 
+import { ratingLabel } from '../lib/ratings';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Mic, Square, Loader2, Sparkles, X, RefreshCw, Check, Pencil, Send } from 'lucide-react';
 import clsx from 'clsx';
 import { Game } from '../lib/types';
-import { formatRating } from '../lib/calculations';
 import {
   conductReviewInterview,
   synthesizeGameReview,
@@ -189,7 +189,7 @@ export function AIReviewInterview({ game, allGames, initialReview, onComplete, o
               <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-white truncate">Reflect on {game.name}</h2>
                 <p className="text-[11px] text-white/40">
-                  {formatRating(game.rating)}/10 · AI interview
+                  {ratingLabel(game.rating)} · AI interview
                 </p>
               </div>
             </div>

@@ -193,7 +193,7 @@ export function buildQuarterCategories(
     const wins = monthlyWinners.filter(w => w.gameName === g.name).length;
     return {
       game: g,
-      reasonLine: overrideReason ?? `${qHours.toFixed(1)}h this quarter · rated ${g.rating}/10`,
+      reasonLine: overrideReason ?? `${qHours.toFixed(1)}h this quarter${g.rating ? ' · rated ' + g.rating + '/10' : ''}`,
       isHighlight: wins > 0,
     };
   };
@@ -255,9 +255,9 @@ export function buildQuarterCategories(
     { id: 'game_of_quarter', label: 'Game of the Quarter', icon: '🥇', description: 'The defining game of these three months.', nominees: byHours.slice(0, 6).map(g => toNominee(g)) },
     { id: 'the_grower', label: 'The Grower', icon: '📈', description: 'Sessions got longer and better as you played more.', nominees: (growerNominees.length > 0 ? growerNominees : byHours.slice(0, 4)).map(g => toNominee(g, `Sessions grew · ${hoursInQuarter(g, year, quarter).toFixed(1)}h total`)) },
     { id: 'most_consistent', label: 'Most Consistent', icon: '🎯', description: 'Showed up regularly — steady sessions all quarter.', nominees: (consistentNominees.length > 0 ? consistentNominees : byHours.slice(0, 4)).map(g => toNominee(g, `Regular sessions · ${(g.playLogs || []).filter(l => { const d = parseLocalDate(l.date); return d >= qStart && d <= qEnd; }).length} sessions`)) },
-    { id: 'best_discovery', label: 'Best Discovery', icon: '💎', description: 'A standout game you found for the first time this quarter.', nominees: (discoveryNominees.length > 0 ? discoveryNominees : byHours.slice(0, 4)).map(g => toNominee(g, `First played this quarter · rated ${g.rating}/10`)) },
+    { id: 'best_discovery', label: 'Best Discovery', icon: '💎', description: 'A standout game you found for the first time this quarter.', nominees: (discoveryNominees.length > 0 ? discoveryNominees : byHours.slice(0, 4)).map(g => toNominee(g, `First played this quarter${g.rating ? ' · rated ' + g.rating + '/10' : ''}`)) },
     { id: 'disappointment_quarter', label: 'Biggest Disappointment', icon: '😤', description: "It let you down. The game that didn't live up.", nominees: byHours.slice(0, 5).map(g => toNominee(g)) },
-    { id: 'the_grind', label: 'The Grind', icon: '💪', description: 'You put in the hours even when it was hard.', nominees: (grindNominees.length > 0 ? grindNominees : byHours.slice(0, 4)).map(g => toNominee(g, `${hoursInQuarter(g, year, quarter).toFixed(1)}h despite rating ${g.rating}/10`)) },
+    { id: 'the_grind', label: 'The Grind', icon: '💪', description: 'You put in the hours even when it was hard.', nominees: grindNominees.map(g => toNominee(g, `${hoursInQuarter(g, year, quarter).toFixed(1)}h despite rating ${g.rating}/10`)) },
     { id: 'genre_pioneer', label: 'Genre Pioneer', icon: '🎭', description: "Ventured into a genre you hadn't explored before.", nominees: (pioneerNominees.length > 0 ? pioneerNominees : byHours.slice(0, 4)).map(g => toNominee(g, `First ${g.genre || 'new'} game · ${hoursInQuarter(g, year, quarter).toFixed(1)}h`)) },
     { id: 'ai_spotlight', label: 'AI Spotlight', icon: '🤖', description: "The AI's pick — something interesting worth recognising.", nominees: byHours.slice(0, 5).map(g => toNominee(g)), isAICategory: true },
   ];

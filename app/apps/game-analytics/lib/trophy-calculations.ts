@@ -426,8 +426,8 @@ function calcGenreBreaker(games: Game[]): number {
   const leastPlayedGenre = Object.entries(genreHours).sort((a, b) => a[1] - b[1])[0]?.[0];
   if (!leastPlayedGenre) return 0;
 
-  const highestRated = [...played].sort((a, b) => b.rating - a.rating)[0];
-  if (highestRated.genre === leastPlayedGenre) {
+  const highestRated = played.filter(g => g.rating > 0).sort((a, b) => b.rating - a.rating)[0];
+  if (highestRated?.genre === leastPlayedGenre) {
     if (highestRated.rating >= 10) return 3;
     if (highestRated.rating >= 9) return 2;
     return 1;

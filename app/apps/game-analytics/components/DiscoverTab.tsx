@@ -121,6 +121,7 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
         price: data.price || 0,
         hours: data.hours || 0,
         rating: data.rating,
+        ratingConfirmed: data.rating > 0,
         status: 'Completed',
         genre: data.genre || undefined,
         platform: data.platform || undefined,

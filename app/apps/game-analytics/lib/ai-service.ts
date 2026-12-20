@@ -1,5 +1,6 @@
 'use client';
 
+import { ratingLabel } from './ratings';
 import { Schema, FunctionDeclaration, Content } from 'firebase/ai';
 import { getAIModel } from './ai-client';
 import { stripJsonFences } from './ai-json';
@@ -90,13 +91,13 @@ Gaming Data:
 - New games started: ${data.newGamesStarted.length}
 - Achievements/milestones: ${data.milestonesReached.length}
 - Genres: ${data.genresPlayed.join(', ') || 'N/A'}
-- Average rating: ${data.averageEnjoymentRating.toFixed(1)}/10
+- Average rating: ${ratingLabel(Number(data.averageEnjoymentRating.toFixed(1)))}
 ${data.totalValueUtilized > 0 ? `- Value utilized: $${data.totalValueUtilized.toFixed(2)}` : ''}
 `.trim();
 
   // Build game-specific context for deeper blurbs
   const topGameContext = data.topGame
-    ? `Top game: ${data.topGame.game.name} (${data.topGame.hours.toFixed(1)}h, ${data.topGame.percentage.toFixed(0)}% of total, ${data.topGame.sessions} sessions, rated ${data.topGame.game.rating}/10, genre: ${data.topGame.game.genre || 'unknown'}, status: ${data.topGame.game.status})`
+    ? `Top game: ${data.topGame.game.name} (${data.topGame.hours.toFixed(1)}h, ${data.topGame.percentage.toFixed(0)}% of total, ${data.topGame.sessions} sessions, rating ${ratingLabel(data.topGame.game.rating)}, genre: ${data.topGame.game.genre || 'unknown'}, status: ${data.topGame.game.status})`
     : '';
   const completionContext = data.completedGames.length > 0
     ? `Completed this week: ${data.completedGames.map(g => g.name).join(', ')}`
@@ -468,7 +469,7 @@ export async function generateAwardNarrative(context: {
 
   const gamesStr = context.nominees
     .map(g => [
-      `${g.name} (${g.hours.toFixed(1)}h, rated ${g.rating}/10${g.genre ? ', ' + g.genre : ''})`,
+      `${g.name} (${g.hours.toFixed(1)}h, rating ${ratingLabel(g.rating)}${g.genre ? ', ' + g.genre : ''})`,
       g.weeklyWins ? `${g.weeklyWins} weekly win(s)` : '',
       g.monthlyWins ? `${g.monthlyWins} monthly win(s)` : '',
     ].filter(Boolean).join(' — '))
@@ -559,7 +560,7 @@ export function buildTasteSummary(allGames: Game[], excludeGameName?: string): s
     .join(', ');
 
   return [
-    `Overall avg rating: ${profile.avgRating.toFixed(1)}/10.`,
+    profile.avgRating ? `Overall avg rating: ${profile.avgRating.toFixed(1)}/10.` : '',
     profile.topGenres.length ? `Favorite genres: ${profile.topGenres.slice(0, 4).join(', ')}.` : '',
     genreDetail ? `Genre ratings: ${genreDetail}.` : '',
     top ? `Top-rated games: ${top}.` : '',
@@ -568,7 +569,7 @@ export function buildTasteSummary(allGames: Game[], excludeGameName?: string): s
 }
 
 function gameContextLine(game: ReviewGameContext): string {
-  return `"${game.name}" — rated ${game.rating.toFixed(1)}/10, ${game.genre || 'unknown genre'}, ${game.hours.toFixed(0)}h played, status: ${game.status}${game.platform ? `, on ${game.platform}` : ''}.`;
+  return `"${game.name}" — rating ${ratingLabel(game.rating)}, ${game.genre || 'unknown genre'}, ${game.hours.toFixed(0)}h played, status: ${game.status}${game.platform ? `, on ${game.platform}` : ''}.`;
 }
 
 function historyText(history: ReviewInterviewTurn[]): string {
@@ -607,7 +608,7 @@ ${historyText(history)}`;
     // Opening question
     const prompt = `${base}
 
-Write the opening interview question. Make it specific to this game and their ${game.rating.toFixed(1)}/10 rating — if that rating is notably high or low versus their taste, lean into that. One short, natural question.
+Write the opening interview question. Make it specific to this game. ${game.rating ? 'Use their score if it stands out against their usual ratings.' : 'They have not given a score yet. Ask about their experience.'} One short, natural question.
 
 Respond with ONLY valid JSON (no markdown): {"transcript": "", "nextQuestion": "<your question>", "done": false}`;
     try {
@@ -715,7 +716,7 @@ export async function generateReviewChatResponse(params: {
   const { game, tasteSummary, history, userMessage } = params;
   const model = getAIModel();
 
-  const gameInfo = `"${game.name}" — ${game.hours.toFixed(0)}h played, rated ${game.rating.toFixed(1)}/10, status: ${game.status}${game.genre ? `, genre: ${game.genre}` : ''}${game.platform ? `, on ${game.platform}` : ''}.`;
+  const gameInfo = `"${game.name}" — ${game.hours.toFixed(0)}h played, rating ${ratingLabel(game.rating)}, status: ${game.status}${game.genre ? `, genre: ${game.genre}` : ''}${game.platform ? `, on ${game.platform}` : ''}.`;
 
   const historyText = history.length > 0
     ? history.map(m => `${m.role === 'user' ? 'Player' : 'You'}: ${m.text}`).join('\n')
@@ -763,6 +764,7 @@ Stay casual and conversational. Respond to their actual words, don't just jump t
   } catch (e) {
     console.error('Review chat error:', e);
     if (!userMessage) {
+      if (!game.rating) return `What stood out most to you while playing ${game.name}?`;
       return `You've put ${game.hours.toFixed(0)} hours into ${game.name} and rated it ${game.rating.toFixed(1)}/10. What made you give it that score?`;
     }
     return "Tell me more about that — what specifically stood out?";

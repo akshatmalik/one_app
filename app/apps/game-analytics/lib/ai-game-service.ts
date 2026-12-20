@@ -1,5 +1,6 @@
 'use client';
 
+import { ratingLabel } from './ratings';
 import { getAIModel } from './ai-client';
 import { getCache as getCacheRaw, setCache } from './cache';
 import { Game } from './types';
@@ -41,7 +42,7 @@ export async function generateGameOneLiner(game: Game, allGames: Game[]): Promis
 
 Game: ${game.name} (${game.genre || 'Unknown genre'}, ${game.platform || 'Unknown platform'})
 Status: ${game.status}
-Hours: ${totalHours}h | Sessions: ${sessions} | Rating: ${game.rating}/10
+Hours: ${totalHours}h | Sessions: ${sessions} | Rating: ${ratingLabel(game.rating)}
 Cost/hr: $${costPerHour} | Price paid: $${game.price}
 ${lastNote ? `Last note: "${lastNote}"` : ''}
 ${game.review ? `Review: "${game.review.slice(0, 100)}"` : ''}
@@ -375,7 +376,7 @@ export async function generateGameInsightPack(
   if (cached && cached[cacheKey]) return cached[cacheKey];
 
   const ownedGames = allGames.filter(g => g.status !== 'Wishlist' && g.id !== game.id);
-  const topRated = [...ownedGames]
+  const topRated = ownedGames.filter(g => g.rating > 0)
     .sort((a, b) => b.rating - a.rating)
     .slice(0, 6)
     .map(g => `${g.name} (${g.rating}/10, ${g.genre || '?'})`);
@@ -394,7 +395,7 @@ export async function generateGameInsightPack(
 
   const genreStats: Record<string, { count: number; totalRating: number }> = {};
   ownedGames.forEach(g => {
-    if (!g.genre) return;
+    if (!g.genre || !g.rating) return;
     if (!genreStats[g.genre]) genreStats[g.genre] = { count: 0, totalRating: 0 };
     genreStats[g.genre].count++;
     genreStats[g.genre].totalRating += g.rating;
@@ -422,7 +423,7 @@ export async function generateGameInsightPack(
 
 === THE GAME ===
 Name: ${game.name} | Genre: ${game.genre || 'Unknown'} | Platform: ${game.platform || 'Unknown'} | Franchise: ${game.franchise || 'None'}
-Status: ${game.status} | Hours: ${totalHours}h | Sessions: ${game.playLogs?.length || 0} | Rating: ${game.rating}/10
+Status: ${game.status} | Hours: ${totalHours}h | Sessions: ${game.playLogs?.length || 0} | Rating: ${ratingLabel(game.rating)}
 Price: $${game.price} | Cost/hr: $${costPerHr}
 Purchased: ${game.datePurchased || '?'} | Started: ${game.startDate || '?'} | Completed: ${game.endDate || 'N/A'}
 
@@ -552,7 +553,7 @@ export async function generateChronicleBlurbs(
     if (s.cadenceLabel) bits.push(s.cadenceLabel);
     if (s.isReturn) bits.push('a comeback');
     if (s.completed) bits.push('COMPLETED here');
-    bits.push(`rated ${s.rating}/10`);
+    if (s.rating) bits.push(`rated ${s.rating}/10`);
     return `${i + 1}. ${s.name} (started ${s.startLabel}): ${bits.join(', ')}`;
   }).join('\n');
 

@@ -1,3 +1,4 @@
+import { averageRatingOf } from './ratings';
 import { yearComparison, yearCutoff } from './full-rewind';
 import { Game, GameStatus, GameMetrics, AnalyticsSummary, TasteProfile, SessionMood, SessionContext, BudgetSettings, GamingGoal } from './types';
 
@@ -143,7 +144,7 @@ export function calculateSummary(games: Game[]): AnalyticsSummary {
   const averageCostPerHour = totalHours > 0 ? totalSpent / totalHours : 0;
 
   // Rating calculations
-  const ratedGames = ownedGames.filter(g => getTotalHours(g) > 0);
+  const ratedGames = ownedGames.filter(g => g.rating > 0);
   const averageRating = ratedGames.length > 0
     ? ratedGames.reduce((sum, g) => sum + g.rating, 0) / ratedGames.length
     : 0;
@@ -164,7 +165,8 @@ export function calculateSummary(games: Game[]): AnalyticsSummary {
   let bestValue: { name: string; costPerHour: number } | null = null;
   let worstValue: { name: string; costPerHour: number } | null = null;
   let mostPlayed: { name: string; hours: number } | null = null;
-  let highestRated: { name: string; rating: number } | null = null;
+  const highest = ratedGames.reduce<Game | null>((best, g) => !best || g.rating > best.rating ? g : best, null);
+  const highestRated = highest ? { name: highest.name, rating: highest.rating } : null;
   let bestROI: { name: string; roi: number } | null = null;
 
   if (playedGames.length > 0) {
@@ -191,15 +193,9 @@ export function calculateSummary(games: Game[]): AnalyticsSummary {
     const sortedByHours = [...playedGames].sort((a, b) => getTotalHours(b) - getTotalHours(a));
     mostPlayed = { name: sortedByHours[0].name, hours: getTotalHours(sortedByHours[0]) };
 
-    // Highest rated
-    const sortedByRating = [...ratedGames].sort((a, b) => b.rating - a.rating);
-    if (sortedByRating.length > 0) {
-      highestRated = { name: sortedByRating[0].name, rating: sortedByRating[0].rating };
-    }
-
     // Best ROI (exclude free games)
     const paidGamesWithROI = playedGames
-      .filter(g => g.price > 0 && !g.acquiredFree)
+      .filter(g => g.rating > 0 && g.price > 0 && !g.acquiredFree)
       .map(g => ({
         ...g,
         roi: calculateROI(g.rating, getTotalHours(g), g.price)
@@ -2133,9 +2129,7 @@ export function getWeekStatsForOffset(games: Game[], weekOffset: number = 0): We
   const snackBudget = pizzaSlicesEquivalent * 3 + energyDrinksEquivalent * 3; // $3 per pizza slice + $3 per energy drink
   const buttonPressesEstimate = Math.floor(totalHours * 3000); // ~3000 button presses per hour (conservative)
   const totalMinutesOfFun = totalHours * 60;
-  const averageEnjoymentRating = gamesPlayed.length > 0
-    ? gamesPlayed.reduce((sum, g) => sum + g.game.rating, 0) / gamesPlayed.length
-    : 0;
+  const averageEnjoymentRating = averageRatingOf(gamesPlayed.map(g => g.game));
   const entertainmentValueScore = totalHours * averageEnjoymentRating; // Hours × avg rating = entertainment value
 
   // Value stats
@@ -4047,11 +4041,11 @@ export function getMonthlyAwards(games: Game[], year: number, month: number): Aw
 
   // Biggest Surprise (high hours despite low expectations — not highest rated but most played)
   const surprises = withMonthHours
-    .filter(g => g.monthHours >= 2)
+    .filter(g => g.monthHours >= 2 && g.game.rating > 0)
     .sort((a, b) => {
       // Surprise = lots of hours relative to rating
-      const aScore = a.monthHours / (a.game.rating || 5);
-      const bScore = b.monthHours / (b.game.rating || 5);
+      const aScore = a.monthHours / a.game.rating;
+      const bScore = b.monthHours / b.game.rating;
       return bScore - aScore;
     });
 
@@ -6172,7 +6166,7 @@ export function getRatingParadox(data: WeekInReviewData, allGames: Game[]): Rati
 
   // Games played a lot but rated low
   const playedButLowRated = played
-    .filter(g => g.game.rating <= 6 && g.hours >= 2)
+    .filter(g => g.game.rating > 0 && g.game.rating <= 6 && g.hours >= 2)
     .map(g => ({ game: g.game, hours: g.hours, rating: g.game.rating }))
     .sort((a, b) => b.hours - a.hours)
     .slice(0, 3);
@@ -6191,7 +6185,7 @@ export function getRatingParadox(data: WeekInReviewData, allGames: Game[]): Rati
     if (!genreHours[genre]) genreHours[genre] = { hours: 0, totalRating: 0, count: 0 };
     genreHours[genre].hours += g.hours;
     genreHours[genre].totalRating += g.game.rating;
-    genreHours[genre].count++;
+    if (g.game.rating > 0) genreHours[genre].count++;
   });
 
   const genreEntries = Object.entries(genreHours).filter(([, v]) => v.count > 0);
@@ -7307,7 +7301,7 @@ export function generateGameBiography(game: Game, allGames: Game[]): string {
       parts.push(`Finished with a ${game.rating}/10 — one of your absolute favorites.`);
     } else if (game.rating >= 7) {
       parts.push(`Completed it with a solid ${game.rating}/10.`);
-    } else {
+    } else if (game.rating > 0) {
       parts.push(`Saw it through to the end with a ${game.rating}/10.`);
     }
   } else if (game.status === 'Abandoned') {
@@ -7345,7 +7339,7 @@ export function generateGameBiography(game: Game, allGames: Game[]): string {
   if (game.rating >= 9 && totalRated > 5) {
     const topCount = allGames.filter(g => g.rating >= game.rating).length;
     parts.push(`Only ${topCount} game${topCount > 1 ? 's' : ''} in your library rated this highly.`);
-  } else if (game.rating <= 4 && totalRated > 5) {
+  } else if (game.rating > 0 && game.rating <= 4 && totalRated > 5) {
     parts.push(`Rated lower than ${totalRated - ratedHigher - 1} other games in your collection.`);
   }
 
@@ -7415,7 +7409,7 @@ export function getGameVerdicts(game: Game, allGames: Game[]): GameVerdict[] {
   }
 
   // Would you buy again
-  {
+  if (game.rating > 0) {
     let verdict: string, color: string, justification: string;
     if (game.rating >= 8 && (metrics.valueRating === 'Excellent' || metrics.valueRating === 'Good')) {
       verdict = 'In a heartbeat'; color = '#10b981'; justification = 'Great rating + great value';
@@ -7432,7 +7426,7 @@ export function getGameVerdicts(game: Game, allGames: Game[]): GameVerdict[] {
   }
 
   // The Vibe
-  {
+  if (game.rating > 0) {
     let verdict: string, color: string, justification: string;
     if (totalHours >= 50 && game.rating >= 8) {
       verdict = 'Mind-blowing'; color = '#a855f7'; justification = 'High hours, high rating';
@@ -7528,7 +7522,7 @@ export function getGameJourney(game: Game): JourneyMilestone[] {
     if (game.status === 'Completed') {
       milestones.push({
         date: game.endDate,
-        label: `Completed — ${game.rating}/10`,
+        label: game.rating ? `Completed — ${game.rating}/10` : 'Completed',
         type: 'completion',
         size: 'lg',
       });
@@ -7746,7 +7740,7 @@ export function getLibraryRank(game: Game, allGames: Game[], sortBy: string): Li
       sorted = [...owned].sort((a, b) => b.price - a.price);
       break;
     case 'rating':
-      sorted = [...owned].sort((a, b) => b.rating - a.rating);
+      sorted = owned.filter(g => g.rating > 0).sort((a, b) => b.rating - a.rating);
       break;
     case 'value': {
       const withValue = owned.filter(g => getTotalHours(g) > 0 && g.price > 0);
@@ -7759,7 +7753,7 @@ export function getLibraryRank(game: Game, allGames: Game[], sortBy: string): Li
 
   const rank = sorted.findIndex(g => g.id === game.id) + 1;
   const total = sorted.length;
-  const percentile = total > 0 ? Math.round((1 - (rank - 1) / total) * 100) : 0;
+  const percentile = rank > 0 ? Math.round((1 - (rank - 1) / total) * 100) : 0;
 
   let label: string;
   if (rank === 0) {
@@ -8045,7 +8039,7 @@ export function getGameLengthSweetSpot(games: Game[]): { brackets: GameLengthBra
       label: b.label,
       range: b.range,
       count: inBracket.length,
-      avgRating: inBracket.length > 0 ? Math.round((inBracket.reduce((s, g) => s + g.rating, 0) / inBracket.length) * 10) / 10 : 0,
+      avgRating: Math.round(averageRatingOf(inBracket) * 10) / 10,
       completionRate: inBracket.length > 0 ? Math.round((completed.length / inBracket.length) * 100) : 0,
       avgCostPerHour: paid.length > 0 ? Math.round((paid.reduce((s, g) => s + g.price / getTotalHours(g), 0) / paid.length) * 100) / 100 : 0,
     };
@@ -8693,7 +8687,7 @@ export function getLibraryDNA(games: Game[]): LibraryDNAData {
   const completed = owned.filter(g => g.status === 'Completed');
   const uniqueGenres = new Set(owned.filter(g => g.genre).map(g => g.genre)).size;
   const uniquePlatforms = new Set(owned.filter(g => g.platform).map(g => g.platform)).size;
-  const avgRating = owned.length > 0 ? owned.reduce((s, g) => s + g.rating, 0) / owned.length : 0;
+  const avgRating = averageRatingOf(owned);
   const avgPrice = owned.filter(g => g.price > 0).length > 0
     ? owned.filter(g => g.price > 0).reduce((s, g) => s + g.price, 0) / owned.filter(g => g.price > 0).length
     : 0;
@@ -9066,12 +9060,13 @@ export function buildTasteProfile(games: Game[]): TasteProfile {
   const played = owned.filter(g => getTotalHours(g) > 0);
 
   // Genre analysis — weighted by hours × rating
-  const genreData: Record<string, { totalHours: number; totalRating: number; count: number; abandoned: number }> = {};
+  const genreData: Record<string, { totalHours: number; totalRating: number; rated: number; count: number; abandoned: number }> = {};
   for (const game of owned) {
     const genre = game.genre || 'Unknown';
-    if (!genreData[genre]) genreData[genre] = { totalHours: 0, totalRating: 0, count: 0, abandoned: 0 };
+    if (!genreData[genre]) genreData[genre] = { totalHours: 0, totalRating: 0, rated: 0, count: 0, abandoned: 0 };
     genreData[genre].totalHours += getTotalHours(game);
     genreData[genre].totalRating += game.rating;
+    if (game.rating > 0) genreData[genre].rated++;
     genreData[genre].count += 1;
     if (game.status === 'Abandoned') genreData[genre].abandoned += 1;
   }
@@ -9080,17 +9075,18 @@ export function buildTasteProfile(games: Game[]): TasteProfile {
     .filter(([g]) => g !== 'Unknown')
     .map(([genre, data]) => ({
       genre,
-      avgRating: data.count > 0 ? data.totalRating / data.count : 0,
+      avgRating: data.rated > 0 ? data.totalRating / data.rated : 0,
       avgHours: data.count > 0 ? data.totalHours / data.count : 0,
       count: data.count,
-      score: (data.totalHours * (data.totalRating / Math.max(data.count, 1))),
+      score: (data.totalHours * (data.totalRating / Math.max(data.rated, 1))),
       abandonRate: data.count > 0 ? data.abandoned / data.count : 0,
     }))
     .sort((a, b) => b.score - a.score);
 
-  const topGenres = genreScores.slice(0, 5).map(g => g.genre);
+  const ratedGenres = genreScores.filter(g => g.avgRating > 0);
+  const topGenres = ratedGenres.slice(0, 5).map(g => g.genre);
   const avoidGenres = genreScores
-    .filter(g => g.abandonRate > 0.4 || g.avgRating < 5)
+    .filter(g => g.abandonRate > 0.4 || (g.avgRating > 0 && g.avgRating < 5))
     .map(g => g.genre);
 
   // Platforms
@@ -9125,14 +9121,12 @@ export function buildTasteProfile(games: Game[]): TasteProfile {
   else if (avgPrice > 15) priceRange = '$15-$30';
 
   // Top rated games
-  const topGames = [...played]
+  const topGames = played.filter(g => g.rating > 0)
     .sort((a, b) => b.rating - a.rating || getTotalHours(b) - getTotalHours(a))
     .slice(0, 5)
     .map(g => ({ name: g.name, rating: g.rating, hours: getTotalHours(g), genre: g.genre }));
 
-  const avgRating = played.length > 0
-    ? played.reduce((sum, g) => sum + g.rating, 0) / played.length
-    : 0;
+  const avgRating = averageRatingOf(played);
 
   const completionRate = owned.length > 0
     ? (completedGames.length / owned.length) * 100
@@ -9148,7 +9142,7 @@ export function buildTasteProfile(games: Game[]): TasteProfile {
     avgRating: Math.round(avgRating * 10) / 10,
     topGames,
     completionRate: Math.round(completionRate),
-    favoriteGenreDetails: genreScores.slice(0, 5).map(g => ({
+    favoriteGenreDetails: ratedGenres.slice(0, 5).map(g => ({
       genre: g.genre,
       avgRating: Math.round(g.avgRating * 10) / 10,
       avgHours: Math.round(g.avgHours),

@@ -1,5 +1,6 @@
 'use client';
 
+import { ratingLabel } from '../lib/ratings';
 import { useState, useEffect, useMemo } from 'react';
 import {
   BarChart,
@@ -275,7 +276,7 @@ export function StatsView({ games, summary, budgets = [], onSetBudget, trophies,
 
   // Period ROI rankings
   const periodROIRankings = [...filteredGames]
-    .filter(g => g.hours > 0 && g.price > 0 && !g.acquiredFree && g.status !== 'Wishlist')
+    .filter(g => g.rating > 0 && g.hours > 0 && g.price > 0 && !g.acquiredFree && g.status !== 'Wishlist')
     .map(g => ({
       game: g,
       roi: g.metrics.roi,
@@ -733,7 +734,7 @@ export function StatsView({ games, summary, budgets = [], onSetBudget, trophies,
                         <span>•</span>
                         <span>{game.hours}h</span>
                         <span>•</span>
-                        <span>{game.rating}/10</span>
+                        <span>{ratingLabel(game.rating)}</span>
                       </div>
                       <span className={clsx('font-bold text-sm', roiColor)}>
                         {roi.toFixed(1)} ROI
@@ -827,7 +828,7 @@ export function StatsView({ games, summary, budgets = [], onSetBudget, trophies,
                       <div className="text-[10px] text-white/30">cost per hr</div>
                     </div>
                     <div className="p-2 bg-white/[0.02] rounded-lg">
-                      <div className="text-sm font-semibold text-yellow-400">{game.rating}/10</div>
+                      <div className="text-sm font-semibold text-yellow-400">{ratingLabel(game.rating)}</div>
                       <div className="text-[10px] text-white/30">rating</div>
                     </div>
                   </div>
