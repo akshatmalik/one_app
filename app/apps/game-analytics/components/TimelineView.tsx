@@ -805,7 +805,7 @@ export function TimelineView({ games, gamesWithMetrics, updateGame, onLogTime, o
 
               {/* Month Header */}
               <div className="mb-4">
-                <div className="flex items-center gap-3 mb-2">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-2">
                   <h3 className="text-lg font-semibold text-white">{formatMonth(monthKey)}</h3>
                   {/* Weather badge */}
                   {weather && (
@@ -836,7 +836,7 @@ export function TimelineView({ games, gamesWithMetrics, updateGame, onLogTime, o
 
                 {/* Month stats bar */}
                 {totals && (
-                  <div className="flex items-center gap-4 text-xs mb-2">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-4 text-xs mb-2">
                     <span className="text-purple-400 font-medium">{totals.hours.toFixed(1)}h played</span>
                     <span className="text-white/30">{totals.sessions} sessions</span>
                     <span className="text-white/30">{totals.games.size} games</span>

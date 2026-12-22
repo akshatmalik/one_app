@@ -109,7 +109,7 @@ export function CumulativeHoursCounter({ games, className }: CumulativeHoursCoun
     <div className={clsx('bg-white/[0.02] rounded-xl border border-white/[0.06]', className)}>
       {/* Header */}
       <div className="p-4 pb-2">
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             <Clock size={16} className="text-cyan-400" />
             <h3 className="text-sm font-semibold text-white">Hours Counter</h3>
@@ -139,7 +139,7 @@ export function CumulativeHoursCounter({ games, className }: CumulativeHoursCoun
         </div>
 
         {/* Period Navigation */}
-        <div className="flex items-center justify-between mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             {resolution !== 'yearly' && (
               <button
@@ -181,7 +181,7 @@ export function CumulativeHoursCounter({ games, className }: CumulativeHoursCoun
         </div>
 
         {/* Hero Numbers */}
-        <div className="grid grid-cols-4 gap-3 mb-3">
+        <div className="grid grid-cols-2 min-[400px]:grid-cols-4 gap-3 mb-3">
           <div className="text-center">
             <div className="text-lg font-bold text-white tabular-nums">
               {showCumulative ? data.currentPeriodTotal.toLocaleString(undefined, { maximumFractionDigits: 1 }) : data.currentPeriodTotal.toLocaleString(undefined, { maximumFractionDigits: 1 })}
@@ -258,7 +258,7 @@ export function CumulativeHoursCounter({ games, className }: CumulativeHoursCoun
                   y={data.avgPerPeriod * chartData.length}
                   stroke="rgba(255,255,255,0.15)"
                   strokeDasharray="4 4"
-                  label={{ value: 'Avg pace', position: 'right', fontSize: 9, fill: 'rgba(255,255,255,0.25)' }}
+                  label={{ value: 'Avg pace', position: 'insideTopRight', fontSize: 9, fill: 'rgba(255,255,255,0.25)' }}
                 />
               )}
               <Area
@@ -292,7 +292,7 @@ export function CumulativeHoursCounter({ games, className }: CumulativeHoursCoun
                   y={data.avgPerPeriod}
                   stroke="rgba(255,255,255,0.15)"
                   strokeDasharray="4 4"
-                  label={{ value: 'Avg', position: 'right', fontSize: 9, fill: 'rgba(255,255,255,0.25)' }}
+                  label={{ value: 'Avg', position: 'insideTopRight', fontSize: 9, fill: 'rgba(255,255,255,0.25)' }}
                 />
               )}
               <Bar
