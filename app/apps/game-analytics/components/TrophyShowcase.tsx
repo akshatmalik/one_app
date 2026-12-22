@@ -44,7 +44,7 @@ export function TrophyShowcase({ pinnedTrophies, totalScore, earnedCount, totalC
 
       {/* Pinned Trophies */}
       {pinnedTrophies.length > 0 && (
-        <div className="flex items-center -space-x-1 ml-1">
+        <div className="hidden items-center -space-x-1 ml-1 xl:flex">
           {pinnedTrophies.slice(0, 5).map(t => (
             <div
               key={t.definition.id}

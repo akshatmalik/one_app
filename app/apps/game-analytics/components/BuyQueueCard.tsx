@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { PurchaseQueueEntry, PurchaseIntent } from '../lib/types';
 import { Game } from '../lib/types';
+import { localPurchaseDate, purchaseMatches } from '../lib/purchase';
 import { getStoreUrl, getPriceFreshness } from '../lib/calculations';
 import { fetchCheapestPrice } from '../lib/price-fetch';
 import { formatReleaseDate, getReleaseCountdown } from '../lib/release-date';
@@ -18,7 +19,7 @@ interface Props {
   entry: PurchaseQueueEntry;
   allGames: Game[];
   onUpdate: (id: string, updates: Partial<PurchaseQueueEntry>) => Promise<void>;
-  onMarkPurchased: (id: string, price?: number) => Promise<void>;
+  onMarkPurchased: (id: string, price?: number, gameId?: string) => Promise<void>;
   onDelete: (id: string) => void;
   onSetIntent?: (intent: PurchaseIntent) => void;
   verdict?: string;
@@ -49,7 +50,7 @@ function getSavings(entry: PurchaseQueueEntry): string | null {
   return `${pct}% off`;
 }
 
-export function BuyQueueCard({ entry, onUpdate, onMarkPurchased, onDelete, onSetIntent, budgetLeft, dragHandleProps }: Props) {
+export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDelete, onSetIntent, budgetLeft, dragHandleProps }: Props) {
   const intent: PurchaseIntent = entry.intent ?? (entry.isMaybe ? 'maybe' : 'committed');
   const isMaybe = intent === 'maybe';
   const isDeferred = intent === 'deferred';
@@ -60,12 +61,17 @@ export function BuyQueueCard({ entry, onUpdate, onMarkPurchased, onDelete, onSet
   const [priceInput, setPriceInput] = useState('');
   const [releaseDateInput, setReleaseDateInput] = useState('');
   const [showPurchaseConfirm, setShowPurchaseConfirm] = useState(false);
+  const [purchaseState, setPurchaseState] = useState<'idle' | 'saving' | 'failed'>('idle');
   const [purchasePriceInput, setPurchasePriceInput] = useState('');
   const [fetchingPrice, setFetchingPrice] = useState(false);
   const [fetchMsg, setFetchMsg] = useState<string | null>(null);
 
-  const upcoming = entry.releaseDate ? new Date(entry.releaseDate) > new Date() : false;
+  const [selectedId, setSelectedId] = useState('');
+  const matches = purchaseMatches(entry, allGames);
+  const matchedGame = matches.length === 1 ? matches[0] : matches.find(game => game.id === selectedId);
+  const savedGame = matchedGame?.status === 'Wishlist' ? undefined : matchedGame;
   const days = getReleaseCountdown(entry.releaseDate);
+  const upcoming = !!days;
   const priceStatus = getPriceStatus(entry);
   const savings = getSavings(entry);
   const isAtTarget = priceStatus?.glow ?? false;
@@ -76,7 +82,7 @@ export function BuyQueueCard({ entry, onUpdate, onMarkPurchased, onDelete, onSet
     const val = parseFloat(priceInput);
     if (!isNaN(val) && val >= 0) {
       if (field === 'currentPrice') {
-        const today = new Date().toISOString().split('T')[0];
+        const today = localPurchaseDate();
         const history = entry.priceHistory ? [...entry.priceHistory] : [];
         const last = history[history.length - 1];
         if (last && last.date === today) {
@@ -113,7 +119,7 @@ export function BuyQueueCard({ entry, onUpdate, onMarkPurchased, onDelete, onSet
     try {
       const result = await fetchCheapestPrice(entry.gameName);
       if (result) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = localPurchaseDate();
         const history = entry.priceHistory ? [...entry.priceHistory] : [];
         const last = history[history.length - 1];
         if (last && last.date === today) history[history.length - 1] = { date: today, price: result.price };
@@ -132,17 +138,26 @@ export function BuyQueueCard({ entry, onUpdate, onMarkPurchased, onDelete, onSet
   };
 
   const handleReleaseDateBlur = async () => {
-    if (releaseDateInput) {
-      await onUpdate(entry.id, { releaseDate: releaseDateInput });
+    if (releaseDateInput !== (entry.releaseDate ?? '')) {
+      await onUpdate(entry.id, {
+        releaseDate: releaseDateInput,
+        releaseDateOverride: !!releaseDateInput && releaseDateInput !== matchedGame?.releaseDate,
+      });
     }
     setEditingReleaseDate(false);
     setReleaseDateInput('');
   };
 
   const handleMarkPurchased = async () => {
-    const price = purchasePriceInput ? parseFloat(purchasePriceInput) : entry.currentPrice;
-    await onMarkPurchased(entry.id, price);
-    setShowPurchaseConfirm(false);
+    if (purchaseState === 'saving') return;
+    setPurchaseState('saving');
+    try {
+      await onMarkPurchased(entry.id, savedGame?.price ?? Number(purchasePriceInput), matchedGame?.id);
+      setShowPurchaseConfirm(false);
+      setPurchaseState('idle');
+    } catch {
+      setPurchaseState('failed');
+    }
   };
 
   // Countdown urgency
@@ -398,32 +413,61 @@ export function BuyQueueCard({ entry, onUpdate, onMarkPurchased, onDelete, onSet
 
           {!showPurchaseConfirm ? (
             <button
-              onClick={() => { setShowPurchaseConfirm(true); setPurchasePriceInput(entry.currentPrice?.toString() || ''); }}
+              onClick={() => { setShowPurchaseConfirm(true); setPurchaseState('idle'); setPurchasePriceInput((entry.currentPrice ?? entry.targetPrice)?.toString() ?? ''); }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 text-xs transition-all"
             >
               <Check size={12} />
-              Bought It
+              {savedGame ? 'Link purchase' : 'Bought It'}
             </button>
           ) : (
-            <div className="flex items-center gap-2">
-              <div className="relative">
-                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-white/30 text-xs">$</span>
-                <input
-                  type="number"
-                  autoFocus
-                  value={purchasePriceInput}
-                  onChange={e => setPurchasePriceInput(e.target.value)}
-                  placeholder="paid"
-                  className="w-20 bg-white/5 border border-white/10 rounded-lg pl-5 pr-2 py-1 text-xs text-white focus:outline-none focus:border-emerald-500/40"
-                />
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {matches.length > 1 && (
+                <select
+                  aria-label="Choose matching library game"
+                  className="rounded bg-slate-900 p-1 text-xs text-white"
+                  value={selectedId}
+                  onChange={event => setSelectedId(event.target.value)}
+                  disabled={purchaseState === 'saving'}
+                >
+                  <option value="">Select library game…</option>
+                  {matches.map(game => (
+                    <option key={game.id} value={game.id}>
+                      {game.name} · {game.platform ?? 'No platform'} · {game.status} · {game.id.slice(-6)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {savedGame ? (
+                <span className="text-xs text-white/60">In library · ${savedGame.price.toFixed(2)}</span>
+              ) : (
+                <div className="relative">
+                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-white/30 text-xs">$</span>
+                  <input
+                    type="number"
+                    autoFocus
+                    aria-label="Price paid"
+                    min={0}
+                    step="0.01"
+                    disabled={purchaseState === 'saving'}
+                    value={purchasePriceInput}
+                    onChange={e => setPurchasePriceInput(e.target.value)}
+                    placeholder="paid"
+                    className="w-20 bg-white/5 border border-white/10 rounded-lg pl-5 pr-2 py-1 text-xs text-white focus:outline-none focus:border-emerald-500/40"
+                  />
+                </div>
+              )}
               <button
+                disabled={purchaseState === 'saving' || (matches.length > 1 && !matchedGame) || (!savedGame && (!purchasePriceInput || Number(purchasePriceInput) < 0))}
                 onClick={handleMarkPurchased}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs hover:bg-emerald-500 transition-all"
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs hover:bg-emerald-500 transition-all disabled:opacity-50"
               >
-                Confirm
+                {purchaseState === 'saving' ? 'Saving…' : purchaseState === 'failed' ? 'Retry' : 'Confirm'}
               </button>
+              {purchaseState === 'failed' && (
+                <span role="alert" className="text-xs text-red-300">Couldn’t finish saving this purchase.</span>
+              )}
               <button
+                disabled={purchaseState === 'saving'}
                 onClick={() => setShowPurchaseConfirm(false)}
                 className="text-white/30 hover:text-white/60 text-xs transition-colors"
               >

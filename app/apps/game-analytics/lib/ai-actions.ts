@@ -17,6 +17,7 @@
  * without confirmation since they never mutate anything.
  */
 
+import { samePurchase } from './purchase';
 import { Schema, FunctionDeclaration } from 'firebase/ai';
 import {
   Game,
@@ -294,10 +295,11 @@ export function parseFunctionCall(name: string, rawArgs: Record<string, unknown>
     }
     case 'addGames': {
       const rawGames = Array.isArray(rawArgs.games) ? rawArgs.games : [];
-      const games: InterestedGameItem[] = rawGames
+      const items = rawGames
         .map((g): InterestedGameItem | null => {
+          if (!g || typeof g !== "object") return null;
           const item = g as Record<string, unknown>;
-          const gName = str(item.name);
+          const gName = typeof item.name === 'string' ? item.name.trim() : '';
           if (!gName) return null;
           const dest = (DESTINATIONS as string[]).includes(String(item.destination))
             ? (item.destination as InterestedDestination)
@@ -314,6 +316,17 @@ export function parseFunctionCall(name: string, rawArgs: Record<string, unknown>
           };
         })
         .filter((g): g is InterestedGameItem => g !== null);
+      // Merge repeated suggestions before showing the confirmation card.
+      // Keep distinct editions separate even if a third item lacks a platform.
+      const games: InterestedGameItem[] = [];
+      for (const item of items) {
+        const match = games.find(other => !!other.platform === !!item.platform && samePurchase(
+          { gameName: item.name, platform: item.platform },
+          { gameName: other.name, platform: other.platform },
+        ));
+        if (!match) games.push(item);
+        else if (match.destination !== item.destination) match.destination = 'both';
+      }
       if (games.length === 0) return null;
       return { kind: 'addGames', args: { games } };
     }
@@ -572,35 +585,45 @@ export async function executeAction(
     }
     case 'addGames': {
       const results: string[] = [];
+      const wishes = games.filter(game => game.status === 'Wishlist');
       for (const item of action.args.games) {
         const toQueue = item.destination === 'queue' || item.destination === 'both';
         const toWishlist = item.destination === 'wishlist' || item.destination === 'both';
+        const metadata = {
+          thumbnail: item.thumbnail,
+          platform: item.platform,
+          genre: item.genre,
+          releaseDate: item.releaseDate,
+          metacriticScore: item.metacritic,
+          rawgRating: item.rawgRating,
+        };
+        const matches = wishes.filter(game => samePurchase(
+          { gameName: game.name, platform: game.platform },
+          { gameName: item.name, platform: item.platform },
+        ));
+        if (matches.length > 1) {
+          results.push(`Skipped ${item.name} (multiple wishlist matches, select a copy in Library)`);
+          continue;
+        }
+        const wishlistGame = matches[0] ?? (toWishlist ? await executors.addGame({
+          ...metadata,
+          name: item.name,
+          price: 0,
+          hours: 0,
+          rating: 0,
+          status: 'Wishlist',
+        }) : undefined);
+        if (!matches.length && wishlistGame) wishes.push(wishlistGame);
         if (toQueue) {
           await executors.addPurchaseEntry({
+            ...metadata,
+            gameId: wishlistGame?.id,
             gameName: item.name,
-            thumbnail: item.thumbnail,
-            platform: item.platform,
-            genre: item.genre,
-            releaseDate: item.releaseDate,
-            metacriticScore: item.metacritic,
-            rawgRating: item.rawgRating,
             isDayOneBuy: false,
             priority: 999,
             purchased: false,
             intent: 'committed',
             addedAt: new Date().toISOString(),
-          });
-        }
-        if (toWishlist) {
-          await executors.addGame({
-            name: item.name,
-            price: 0,
-            hours: 0,
-            rating: 0,
-            status: 'Wishlist',
-            genre: item.genre,
-            platform: item.platform,
-            thumbnail: item.thumbnail,
           });
         }
         results.push(`${item.name} → ${item.destination}`);

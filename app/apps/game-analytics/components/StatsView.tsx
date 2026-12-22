@@ -1147,7 +1147,7 @@ export function StatsView({ games, summary, budgets = [], onSetBudget, trophies,
         return lastMonthGames.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-sm font-medium text-white/50">Last 30 Days</h3>
-            <div className="flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
+            <div className="flex gap-3 overflow-x-auto pb-2 -mx-3 px-3 sm:-mx-4 sm:px-4 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
               {/* Total Hours */}
               <div className="shrink-0 w-[160px]">
                 <HighlightCard

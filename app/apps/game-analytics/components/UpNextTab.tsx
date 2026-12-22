@@ -28,16 +28,15 @@ import { SuggestedNextRail } from './SuggestedNextRail';
 import { WeeklyPlanPanel } from './WeeklyPlanPanel';
 import { GameWithMetrics } from '../hooks/useAnalytics';
 import { useQueuePreferences } from '../hooks/useQueuePreferences';
-import { useWeeklyPlan } from '../hooks/useWeeklyPlan';
+import type { useWeeklyPlan } from '../hooks/useWeeklyPlan';
 import { Game, PurchaseQueueEntry } from '../lib/types';
 import {
-  getQueueSmartChirps, getQueueRivalry, getEstimatedHoursToReach,
+  parseLocalDate, getQueueSmartChirps, getQueueRivalry, getEstimatedHoursToReach,
   buildQueueAIContext, SmartChirp, RivalryData, getUserGamingPace,
 } from '../lib/calculations';
 import {
-  buildPlaythroughTimeline, detectGap, UpcomingRelease,
+  buildPlaythroughTimeline, detectGap, getRemainingHours, UpcomingRelease,
 } from '../lib/timeline-estimator';
-import { loadEstimatorSettings, saveEstimatorSettings } from '../lib/estimator-settings';
 import {
   generateHypeChirps, generateNarrativeThread, generateQueueRoast,
   generateQueueHype, generateQueueAdvice, clearQueueAICache,
@@ -45,6 +44,10 @@ import {
 import clsx from 'clsx';
 
 interface UpNextTabProps {
+  weeklyPlan: ReturnType<typeof useWeeklyPlan>;
+  onPaceChange: (hours: number) => void;
+  onOpenGame: (gameId: string) => void;
+  onOpenCalendar: () => void;
   userId: string | null;
   queuedGames: GameWithMetrics[];
   availableGames: Game[];
@@ -64,6 +67,7 @@ interface UpNextTabProps {
 type AIMode = 'hype' | 'roast' | 'narrative' | 'advisor' | null;
 
 export function UpNextTab({
+  weeklyPlan, onPaceChange, onOpenGame, onOpenCalendar,
   userId,
   queuedGames,
   availableGames,
@@ -120,23 +124,11 @@ export function UpNextTab({
   const { prefs, like, dislike, stateOf } = useQueuePreferences(userId);
 
   // Weekly Plan Autopilot — auto-scheduled day-by-day plan from the queue
-  const weeklyPlan = useWeeklyPlan(userId, queuedGames, allGames);
+  const weeklyHours = weeklyPlan.hoursBudget;
   const hasWeeklyPlanCandidates = useMemo(
     () => queuedGames.some(g => g.queuePosition != null && (g.status === 'Not Started' || g.status === 'In Progress')),
     [queuedGames]
   );
-
-  // Shared planning pace — same localStorage settings the Estimator tab uses, so
-  // adjusting it here keeps both surfaces in sync.
-  const [weeklyHours, setWeeklyHours] = useState<number>(
-    () => loadEstimatorSettings(userId || 'local-user', weeklyPace).weeklyHours
-  );
-  const updateWeeklyHours = useCallback((value: number) => {
-    const next = Math.max(0.5, value);
-    setWeeklyHours(next);
-    const uid = userId || 'local-user';
-    saveEstimatorSettings(uid, { ...loadEstimatorSettings(uid, weeklyPace), weeklyHours: next });
-  }, [userId, weeklyPace]);
 
   // Active (unfinished) queue in play order — the basis for timeline + gap
   const activeQueue = useMemo(
@@ -147,7 +139,7 @@ export function UpNextTab({
   // Gap before the next tracked release (synergy with the Buy Queue / Estimator)
   const gap = useMemo(() => {
     if (activeQueue.length === 0) return null;
-    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const today = parseLocalDate(weeklyPlan.today);
     const timeline = buildPlaythroughTimeline(activeQueue, weeklyHours, today, allGames);
     if (timeline.length === 0) return null;
     const queueEndDate = timeline[timeline.length - 1].endDate;
@@ -156,7 +148,7 @@ export function UpNextTab({
       .map(e => ({
         id: e.id,
         name: e.gameName,
-        date: new Date(e.releaseDate as string),
+        date: parseLocalDate(e.releaseDate!.slice(0, 10)),
         price: e.targetPrice ?? e.currentPrice ?? e.msrpEstimate ?? 70,
         isDayOne: e.isDayOneBuy,
         thumbnail: e.thumbnail,
@@ -164,7 +156,7 @@ export function UpNextTab({
     // Only surface a gap banner when there's actually a tracked release ahead.
     const info = detectGap(queueEndDate, releases, weeklyHours);
     return info.nextRelease ? info : null;
-  }, [activeQueue, allGames, weeklyHours, upcomingEntries]);
+  }, [activeQueue, allGames, weeklyHours, upcomingEntries, weeklyPlan.today]);
 
   const fmtGapDate = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const humanizeGap = (weeks: number) =>
@@ -172,21 +164,16 @@ export function UpNextTab({
 
   // Queue summary: active game count + total estimated remaining hours
   const queueSummary = useMemo(() => {
-    const activeGames = queuedGames.filter(g => g.status !== 'Completed' && g.status !== 'Abandoned');
-    const totalHours = activeGames.reduce((sum, g) => {
-      const played = g.totalHours || 0;
-      const estimated = played > 0 ? Math.max(played * 1.5, 25) : 30;
-      return sum + Math.max(estimated - played, 0);
-    }, 0);
-    const weeks = weeklyPace > 0 ? totalHours / weeklyPace : null;
+    const totalHours = activeQueue.reduce((sum, game) => sum + getRemainingHours(game, allGames), 0);
+    const weeks = totalHours / weeklyHours;
     let timeLabel = '';
     if (weeks !== null) {
       if (weeks < 4) timeLabel = `~${Math.round(weeks)}w`;
       else if (weeks < 52) timeLabel = `~${Math.round(weeks / 4.33)}mo`;
       else timeLabel = '1+ year';
     }
-    return { count: activeGames.length, totalHours: Math.round(totalHours), timeLabel };
-  }, [queuedGames, weeklyPace]);
+    return { count: activeQueue.length, totalHours: Math.round(totalHours), timeLabel };
+  }, [activeQueue, weeklyHours, allGames]);
 
   // "Clear Upcoming" only touches queued games that aren't currently being played.
   const currentlyPlayingCount = useMemo(
@@ -397,7 +384,7 @@ export function UpNextTab({
             </span>
             <span className="text-white/20">·</span>
             <span className="text-sm text-white/50">~{queueSummary.totalHours}h remaining</span>
-            {queueSummary.timeLabel && weeklyPace > 0 && (
+            {queueSummary.timeLabel && (
               <>
                 <span className="text-white/20">·</span>
                 <span className="text-xs text-white/35">est. {queueSummary.timeLabel} at your pace</span>
@@ -407,23 +394,11 @@ export function UpNextTab({
         </div>
       )}
 
-      {/* Weekly Plan Autopilot — auto-generated day-by-day schedule from the queue */}
-      <WeeklyPlanPanel
-        plan={weeklyPlan.plan}
-        history={weeklyPlan.history}
-        hoursBudget={weeklyPlan.hoursBudget}
-        onGenerate={weeklyPlan.generate}
-        onToggleDone={weeklyPlan.toggleDone}
-        onClear={weeklyPlan.clearPlan}
-        adherence={weeklyPlan.adherence}
-        lastWeekAdherence={weeklyPlan.lastWeekAdherence}
-        hasCandidates={hasWeeklyPlanCandidates}
-      />
-
       {/* Projected completion timeline (re-flows live as you reorder) + shared pace */}
       {activeQueue.length > 0 && (
         <div className="space-y-2">
           <QueueTimelineStrip
+            key={weeklyPlan.today}
             activeQueue={activeQueue}
             allGames={allGames}
             weeklyHours={weeklyHours}
@@ -433,16 +408,16 @@ export function UpNextTab({
             <Clock size={13} className="text-white/35 shrink-0" />
             <span className="text-[11px] text-white/45 shrink-0">Pace</span>
             <input
-              type="range" min="1" max="40" step="0.5"
+              type="range" min="0.5" max={Math.max(40, weeklyHours)} step="0.5"
               value={weeklyHours}
-              onChange={e => updateWeeklyHours(parseFloat(e.target.value))}
-              className="flex-1 accent-purple-500 h-1"
+              onChange={e => onPaceChange(parseFloat(e.target.value))}
+              className="min-w-0 flex-1 accent-purple-500 h-1"
               aria-label="Weekly hours pace"
             />
             <span className="text-[11px] font-medium text-white/60 w-16 text-right shrink-0">{weeklyHours}h/wk</span>
             {weeklyPace > 0 && (
               <button
-                onClick={() => updateWeeklyHours(Math.round(weeklyPace * 10) / 10)}
+                onClick={() => onPaceChange(Math.max(0.5, Math.round(weeklyPace * 10) / 10))}
                 className="text-[10px] text-white/30 hover:text-purple-300 shrink-0 transition-colors"
                 title="Use your recent actual pace"
               >
@@ -452,6 +427,15 @@ export function UpNextTab({
           </div>
         </div>
       )}
+
+      <WeeklyPlanPanel
+        weeklyPlan={weeklyPlan}
+        queue={queuedGames}
+        games={allGames}
+        hasCandidates={hasWeeklyPlanCandidates}
+        onOpenCalendar={onOpenCalendar}
+        onOpenGame={onOpenGame}
+      />
 
       {/* Gap before next tracked release */}
       {gap && gap.nextRelease && (
@@ -700,7 +684,7 @@ export function UpNextTab({
                       position={index + 1}
                       isHero={isHero}
                       estimatedHoursAway={estimatedHours}
-                      weeklyPace={weeklyPace}
+                      weeklyPace={weeklyHours}
                       allGames={allGames}
                       onRemove={() => onRemoveFromQueue(game.id)}
                       onLogTime={onLogTime ? () => onLogTime(game) : undefined}

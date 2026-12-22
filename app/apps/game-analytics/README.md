@@ -2,6 +2,23 @@
 
 A comprehensive game library tracker with detailed analytics, play session logging, and value analysis.
 
+## Try the unified Gaming screens
+
+Run `npm ci` and `npm run dev` from the repository root. Open `/apps/game-analytics`. Run `npm run test:gaming` for the automated checks.
+
+1. In **Library**, put two owned games in Up Next. Give them different expected lengths. Add an upcoming game to your wishlist.
+2. In **Today**, change the available minutes, inspect the recommended game, and start a timer. Stop it and save a resume note. Try **Get AI brief** to compare tonight’s options, estimated finish and next release.
+3. In **Plan → Up Next**, build a week or describe a goal for **AI plan**. Review the draft and apply it. Log time against a scheduled game on its scheduled date. Edit the log and check the progress again.
+4. In **Plan → Finish dates**, try a different pace or ask AI to reorder the queue. Only applying the order changes Up Next. Export the weekly sessions from Calendar.
+5. In **Discover → Release Radar**, plan a wishlist purchase. In **Plan → Buy Queue**, mark it bought. Confirm that the original record in Library now shows the price paid. If the second save fails, use **Link purchase** to finish linking it.
+6. Check **History** for the session. Open **Coach** from a game to ask for a recap or propose a change. Review the confirmation card before saving.
+
+### Storage and AI
+
+The timer, weekly plan and pace settings are stored per account in this browser. Library and purchase data use the existing Firebase or local storage configuration.
+
+The brief, week draft, queue suggestion and Coach use the existing Firebase AI client on request. Manual planning and logging work without an AI reply. The brief excludes notes and prices. Coach can include up to three play notes from the selected game when enabled. Budget context starts enabled in Buy Queue. Previously sent messages remain in the current conversation, so close Coach to start fresh.
+
 ## Features
 
 ### Game Library Management

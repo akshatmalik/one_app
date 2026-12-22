@@ -1,5 +1,7 @@
 'use client';
 
+import type { usePurchaseQueue } from '../hooks/usePurchaseQueue';
+
 import { useState, useEffect, useCallback } from 'react';
 import {
   Sparkles, Loader2, Bookmark, Eye, EyeOff, Undo2, Trash2,
@@ -33,6 +35,7 @@ const CATEGORY_ORDER: RecommendationCategory[] = [
 ];
 
 interface DiscoverTabProps {
+  purchaseQueue: Pick<ReturnType<typeof usePurchaseQueue>, 'watchEntries' | 'deleteEntry'>;
   games: Game[];
   userId: string | null;
   onAddGame: (data: Omit<Game, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<Game>;
@@ -42,7 +45,7 @@ interface DiscoverTabProps {
   focusPsPlusSignal?: number;
 }
 
-export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGame, focusPsPlusSignal }: DiscoverTabProps) {
+export function DiscoverTab({ purchaseQueue, games, userId, onAddGame, onAddToQueue, onUpdateGame, focusPsPlusSignal }: DiscoverTabProps) {
   const {
     suggested,
     interested,
@@ -401,6 +404,7 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
       {/* ── PS Plus Free Games Tab ─────────────────────────── */}
       {section === 'ps-plus' && (
         <SubscriptionDropPanel
+          purchaseQueue={purchaseQueue}
           games={games}
           userId={userId}
           onAddGame={onAddGame}

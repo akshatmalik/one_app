@@ -37,8 +37,8 @@ export function loadEstimatorSettings(userId: string, paceHint?: number): Estima
   }
   // No saved settings — seed the main pace from the user's actual recent pace if we have one.
   if (paceHint && paceHint > 0) {
-    const mid = Math.round(paceHint * 10) / 10;
-    return { weeklyHours: mid, lowPace: Math.max(1, Math.round(mid * 0.7)), highPace: Math.round(mid * 1.25) };
+    const mid = Math.min(168, Math.max(0.5, Math.round(paceHint * 10) / 10));
+    return { weeklyHours: mid, lowPace: Math.max(1, Math.round(mid * 0.7)), highPace: Math.min(168, Math.round(mid * 1.25)) };
   }
   return { ...DEFAULT_ESTIMATOR_SETTINGS };
 }

@@ -1,156 +1,134 @@
 'use client';
 
 import { useState } from 'react';
-import { CalendarDays, RefreshCw, CheckCircle2, Circle, Sparkles, TrendingUp, X, ChevronDown } from 'lucide-react';
+import { CalendarDays, CalendarPlus, RefreshCw, CheckCircle2, Circle, X, ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
-import { WeeklyPlanEntry } from '../lib/calculations';
-import { StoredWeeklyPlan, WeeklyPlanHistoryItem, entryKey } from '../lib/weekly-plan-storage';
+import { entryKey, planTotals } from '../lib/weekly-plan-storage';
+import { formatHours } from '../lib/format';
+import type { useWeeklyPlan } from '../hooks/useWeeklyPlan';
+import type { Game } from '../lib/types';
+import { AIWeekDraft } from './AIWeekDraft';
 
 interface WeeklyPlanPanelProps {
-  plan: StoredWeeklyPlan | null;
-  history: WeeklyPlanHistoryItem[];
-  hoursBudget: number;
-  onGenerate: (budget: number) => void;
-  onToggleDone: (entry: WeeklyPlanEntry) => void;
-  onClear: () => void;
-  adherence: number | null;
-  lastWeekAdherence: number | null;
+  weeklyPlan: ReturnType<typeof useWeeklyPlan>;
+  queue: Game[];
+  games: Game[];
   hasCandidates: boolean;
+  onOpenCalendar: () => void;
+  onOpenGame: (gameId: string) => void;
 }
 
 export function WeeklyPlanPanel({
-  plan, history, hoursBudget, onGenerate, onToggleDone, onClear, adherence, lastWeekAdherence, hasCandidates,
+  weeklyPlan, queue, games, hasCandidates, onOpenCalendar, onOpenGame,
 }: WeeklyPlanPanelProps) {
-  const [budgetInput, setBudgetInput] = useState(hoursBudget);
+  const { plan, today, hoursBudget, toggleDone, clearPlan, adherence, lastWeekAdherence } = weeklyPlan;
   const [collapsed, setCollapsed] = useState(false);
-
+  const [confirmClear, setConfirmClear] = useState(false);
   if (!hasCandidates && !plan) return null;
 
-  const totalHours = plan ? plan.entries.reduce((s, e) => s + e.plannedHours, 0) : 0;
-
   return (
-    <div className="rounded-xl border border-emerald-500/15 bg-gradient-to-br from-emerald-500/[0.06] via-transparent to-transparent overflow-hidden">
+    <section className="overflow-hidden rounded-xl border border-emerald-500/20 bg-gradient-to-br from-emerald-500/[0.06] via-transparent to-transparent">
       <button
         onClick={() => setCollapsed(c => !c)}
-        className="w-full flex items-center justify-between gap-3 px-4 py-3"
+        className="flex w-full items-center justify-between gap-3 px-4 py-3"
+        aria-expanded={!collapsed}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <CalendarDays size={18} className="text-emerald-400 shrink-0" />
-          <div className="text-left min-w-0">
-            <h3 className="text-sm font-semibold text-white">This Week&apos;s Plan</h3>
-            <p className="text-[11px] text-white/40 truncate">
+        <span className="flex min-w-0 items-center gap-2.5 text-left">
+          <CalendarDays size={18} className="shrink-0 text-emerald-400" />
+          <span>
+            <span className="block text-sm font-semibold text-white">This week’s plan</span>
+            <span className="block text-xs text-white/60">
               {plan
-                ? `${plan.entries.length} session${plan.entries.length !== 1 ? 's' : ''} · ${totalHours.toFixed(1)}h planned`
-                : 'Auto-generate a day-by-day plan from your queue'}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {lastWeekAdherence != null && (
-            <span className="hidden sm:flex items-center gap-1 text-[11px] text-white/40">
-              <TrendingUp size={12} />
-              {lastWeekAdherence}% last week
+                ? `${adherence}% of ${formatHours(planTotals(plan).planned)} complete · ${plan.entries.length} sessions`
+                : `Plan from today through Sunday at ${formatHours(hoursBudget)}/week`}
+              {lastWeekAdherence != null && ` · ${lastWeekAdherence}% last week`}
             </span>
-          )}
-          <ChevronDown size={16} className={clsx('text-white/30 transition-transform', !collapsed && 'rotate-180')} />
-        </div>
+          </span>
+        </span>
+        <ChevronDown size={16} className={clsx('shrink-0 text-white/50 transition-transform', !collapsed && 'rotate-180')} />
       </button>
 
       {!collapsed && (
-        <div className="px-4 pb-4 space-y-3">
-          {!plan ? (
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <div className="flex items-center gap-2 flex-1">
-                <input
-                  type="range" min="1" max="40" step="0.5"
-                  value={budgetInput}
-                  onChange={e => setBudgetInput(parseFloat(e.target.value))}
-                  className="flex-1 accent-emerald-500 h-1"
-                  aria-label="Weekly hours budget"
-                />
-                <span className="text-xs font-medium text-white/70 w-16 text-right shrink-0">{budgetInput}h/wk</span>
-              </div>
-              <button
-                onClick={() => onGenerate(budgetInput)}
-                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 transition-all shrink-0"
-              >
-                <Sparkles size={14} />
-                Plan My Week
-              </button>
-            </div>
-          ) : plan.entries.length === 0 ? (
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs text-white/40">Couldn&apos;t fit anything in — try a bigger weekly budget.</p>
-              <button
-                onClick={onClear}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-white/5 text-white/40 hover:bg-white/10 transition-all shrink-0"
-              >
-                <X size={12} />
-                Dismiss
-              </button>
-            </div>
-          ) : (
+        <div className="space-y-3 px-4 pb-4">
+          {plan && (
             <>
+              <progress className="block h-1 w-full accent-emerald-400" aria-label="Weekly progress" value={adherence ?? 0} max={100} />
               <div className="space-y-1.5">
                 {plan.entries.map(entry => {
                   const key = entryKey(entry);
                   const state = plan.entryState[key];
+                  const isToday = entry.date === today;
+                  const game = games.find(g => g.id === entry.gameId);
                   return (
-                    <div
-                      key={key}
-                      className={clsx(
-                        'flex items-center gap-3 px-3 py-2 rounded-lg border transition-all',
-                        state?.done ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-white/5 bg-white/[0.02]'
-                      )}
-                    >
-                      <button onClick={() => onToggleDone(entry)} className="shrink-0" aria-label="Mark session done">
-                        {state?.done
-                          ? <CheckCircle2 size={18} className="text-emerald-400" />
-                          : <Circle size={18} className="text-white/25" />}
+                    <div key={key} className={clsx(
+                      'flex items-center gap-2 rounded-lg border px-2 py-1.5',
+                      isToday ? 'border-emerald-400/30 bg-emerald-500/10' : 'border-white/5 bg-white/[0.02]',
+                    )}>
+                      <button
+                        onClick={() => toggleDone(entry)}
+                        disabled={!!state?.fromLogs}
+                        className="shrink-0 rounded-lg p-1.5 enabled:hover:bg-white/10"
+                        aria-pressed={!!state?.done}
+                        aria-label={`${state?.fromLogs ? 'Logged' : 'Mark complete'} · ${entry.day} · ${entry.gameName}`}
+                        title={state?.fromLogs ? 'Completed from your play log' : 'Toggle completion without changing your logs'}
+                      >
+                        {state?.done ? <CheckCircle2 size={18} className="text-emerald-400" /> : <Circle size={18} className="text-white/40" />}
                       </button>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-semibold text-white/35 uppercase w-7 shrink-0">{entry.day}</span>
-                          <span className={clsx('text-sm font-medium truncate', state?.done ? 'text-white/50 line-through' : 'text-white/85')}>
+                      <button className="min-w-0 flex-1 text-left enabled:hover:underline" disabled={!game} onClick={() => onOpenGame(entry.gameId)}>
+                        <span className="flex items-baseline gap-2">
+                          <span className="shrink-0 text-[10px] font-semibold uppercase text-white/60">{isToday ? 'Today' : entry.day}</span>
+                          <span className={clsx('truncate text-sm font-medium', state?.done ? 'text-white/50 line-through' : 'text-white/90')}>
                             {entry.gameName}
                           </span>
-                        </div>
-                        <p className="text-[11px] text-white/35 truncate">{entry.reason}</p>
-                      </div>
-                      <span className="text-xs font-semibold text-emerald-300/80 shrink-0">{entry.plannedHours}h</span>
+                        </span>
+                        <span className="block text-xs text-white/50">
+                          {!game ? 'No longer in library' : state?.fromLogs ? 'Logged' : state?.done ? 'Checked off' : entry.reason}
+                        </span>
+                      </button>
+                      <span className="shrink-0 text-xs font-medium tabular-nums text-emerald-200">
+                        {state?.actualHours && (!state.done || state.fromLogs) ? `${formatHours(state.actualHours)} / ` : ''}
+                        {formatHours(entry.plannedHours)}
+                      </span>
                     </div>
                   );
                 })}
               </div>
-
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <div className="text-[11px] text-white/40">
-                  {adherence != null && `${adherence}% of this week's plan done`}
-                  {adherence != null && history.length > 0 && lastWeekAdherence != null && (
-                    <span className="sm:hidden"> · {lastWeekAdherence}% last week</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => onGenerate(hoursBudget)}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-white/5 text-white/50 hover:bg-white/10 transition-all"
-                  >
-                    <RefreshCw size={12} />
-                    Regenerate
-                  </button>
-                  <button
-                    onClick={onClear}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-white/5 text-white/40 hover:bg-red-500/10 hover:text-red-400 transition-all"
-                  >
-                    <X size={12} />
-                    Clear
-                  </button>
-                </div>
-              </div>
+              <p className="text-xs text-white/55">
+                Logs count on the scheduled day. Check off a session manually to leave your playtime unchanged.
+              </p>
             </>
           )}
+          <div className="flex flex-wrap gap-2 text-xs font-medium">
+            {hasCandidates && (
+              <button
+                onClick={() => { weeklyPlan.save(weeklyPlan.draft()); setConfirmClear(false); }}
+                className="flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-2.5 text-emerald-200 hover:bg-emerald-500/30"
+              >
+                {plan ? <RefreshCw size={14} /> : <CalendarDays size={14} />}
+                {plan ? `Replan at ${formatHours(hoursBudget)}/wk` : 'Plan my week'}
+              </button>
+            )}
+            {plan && (
+              <>
+                <button onClick={onOpenCalendar} className="flex items-center gap-1.5 rounded-lg bg-white/5 px-3 py-2.5 text-white/75 hover:bg-white/10">
+                  <CalendarPlus size={14} /> Calendar
+                </button>
+                <button
+                  onClick={() => {
+                    if (confirmClear) clearPlan();
+                    setConfirmClear(!confirmClear);
+                  }}
+                  className="flex items-center gap-1 rounded-lg px-2 py-2 text-white/60 hover:bg-red-500/10 hover:text-red-300"
+                >
+                  <X size={12} /> {confirmClear ? 'Confirm clear' : 'Clear'}
+                </button>
+                {confirmClear && <button onClick={() => setConfirmClear(false)} className="text-white/70">Cancel</button>}
+              </>
+            )}
+          </div>
+          {hasCandidates && <AIWeekDraft weeklyPlan={weeklyPlan} queue={queue} games={games} />}
         </div>
       )}
-    </div>
+    </section>
   );
 }

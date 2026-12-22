@@ -5,12 +5,15 @@ import { X, CalendarPlus, Download, ExternalLink, ListOrdered, ShoppingCart, Tar
 import clsx from 'clsx';
 import { Game, GamingGoal, PurchaseQueueEntry } from '../lib/types';
 import { buildPlaythroughTimeline } from '../lib/timeline-estimator';
-import { loadEstimatorSettings } from '../lib/estimator-settings';
+import { entryKey, type StoredWeeklyPlan } from '../lib/weekly-plan-storage';
+import { parseLocalDate } from '../lib/calculations';
 import { CalendarEvent, generateICS, downloadICSFile, buildGoogleCalendarUrl } from '../lib/calendar-export';
 import { formatDate } from '../lib/format';
 
 interface CalendarSyncModalProps {
-  userId: string;
+  plan: StoredWeeklyPlan | null;
+  pace: number;
+  today: string;
   queuedGames: Game[];
   allGames: Game[];
   goals: GamingGoal[];
@@ -48,6 +51,7 @@ function SyncRow({
     <div className="flex items-center gap-3 p-2.5 rounded-xl border border-white/10 bg-white/[0.02]">
       <input
         type="checkbox"
+        aria-label={item.label + ' · ' + item.sublabel}
         checked={checked}
         onChange={onToggle}
         className="w-4 h-4 rounded accent-indigo-500 shrink-0"
@@ -69,10 +73,22 @@ function SyncRow({
   );
 }
 
-export function CalendarSyncModal({ userId, queuedGames, allGames, goals, upcomingEntries, onClose }: CalendarSyncModalProps) {
+export function CalendarSyncModal({ plan, today, pace, queuedGames, allGames, goals, upcomingEntries, onClose }: CalendarSyncModalProps) {
+  const sessions = useMemo<SyncItem[]>(() => (plan?.entries ?? [])
+    .filter(entry => entry.date >= today && !plan?.entryState[entryKey(entry)]?.done &&
+      allGames.some(game => game.id === entry.gameId && game.status !== 'Completed' && game.status !== 'Abandoned'))
+    .map(entry => {
+      const date = parseLocalDate(entry.date);
+      const id = 'session-' + entryKey(entry);
+      return {
+        id, label: entry.gameName,
+        sublabel: formatDate(date.toISOString()) + ' · ' + entry.plannedHours + 'h',
+        event: { id, title: 'Play: ' + entry.gameName, description: entry.plannedHours + 'h scheduled in your weekly plan.', date },
+      };
+    }), [plan, today, allGames]);
+
   const playPlanItems = useMemo<SyncItem[]>(() => {
-    const pace = loadEstimatorSettings(userId, undefined).weeklyHours;
-    const segments = buildPlaythroughTimeline(queuedGames, pace, new Date(), allGames);
+    const segments = buildPlaythroughTimeline(queuedGames, pace, parseLocalDate(today), allGames);
     return segments.map(seg => ({
       id: `play-${seg.game.id}`,
       label: seg.game.name,
@@ -85,7 +101,7 @@ export function CalendarSyncModal({ userId, queuedGames, allGames, goals, upcomi
         endDate: seg.endDate,
       },
     }));
-  }, [userId, queuedGames, allGames]);
+  }, [pace, today, queuedGames, allGames]);
 
   const releaseItems = useMemo<SyncItem[]>(() => {
     return upcomingEntries
@@ -93,12 +109,12 @@ export function CalendarSyncModal({ userId, queuedGames, allGames, goals, upcomi
       .map(e => ({
         id: `release-${e.id}`,
         label: e.gameName,
-        sublabel: `Releases ${formatDate(e.releaseDate as string)}`,
+        sublabel: `Releases ${formatDate(parseLocalDate(e.releaseDate!.slice(0, 10)).toISOString())}`,
         event: {
           id: `release-${e.id}`,
           title: `Release: ${e.gameName}`,
           description: e.isDayOneBuy ? 'Day-one buy from your Buy Queue.' : 'On your Buy Queue.',
-          date: new Date(e.releaseDate as string),
+          date: parseLocalDate(e.releaseDate!.slice(0, 10)),
         },
       }));
   }, [upcomingEntries]);
@@ -119,7 +135,7 @@ export function CalendarSyncModal({ userId, queuedGames, allGames, goals, upcomi
       }));
   }, [goals]);
 
-  const allItems = useMemo(() => [...playPlanItems, ...releaseItems, ...goalItems], [playPlanItems, releaseItems, goalItems]);
+  const allItems = useMemo(() => [...sessions, ...playPlanItems, ...releaseItems, ...goalItems], [sessions, playPlanItems, releaseItems, goalItems]);
 
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set(allItems.map(i => i.id)));
 
@@ -174,9 +190,18 @@ export function CalendarSyncModal({ userId, queuedGames, allGames, goals, upcomi
                 one .ics file or add individual events with one tap.
               </div>
 
+              {sessions.length > 0 && (
+                <div className="space-y-2">
+                  <SectionHeader icon={<CalendarPlus size={13} className="text-emerald-400" />} title="This week’s sessions" count={sessions.length} />
+                  {sessions.map(item => (
+                    <SyncRow key={item.id} item={item} checked={checkedIds.has(item.id)} onToggle={() => toggle(item.id)} />
+                  ))}
+                </div>
+              )}
+
               {playPlanItems.length > 0 && (
                 <div className="space-y-2">
-                  <SectionHeader icon={<ListOrdered size={13} className="text-indigo-400" />} title="Play Plan" count={playPlanItems.length} />
+                  <SectionHeader icon={<ListOrdered size={13} className="text-indigo-400" />} title="Projected play windows" count={playPlanItems.length} />
                   {playPlanItems.map(item => (
                     <SyncRow key={item.id} item={item} checked={checkedIds.has(item.id)} onToggle={() => toggle(item.id)} />
                   ))}

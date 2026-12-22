@@ -5,6 +5,7 @@ import { WeeklyPlanEntry } from './calculations';
 export interface PlanEntryState {
   done: boolean;
   actualHours?: number;
+  fromLogs?: boolean; // Derived only. Editing a log can reopen the session.
 }
 
 export interface StoredWeeklyPlan {
@@ -41,7 +42,9 @@ export function loadWeeklyPlan(userId: string | null): StoredWeeklyPlan | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = localStorage.getItem(keyFor(userId));
-    return raw ? (JSON.parse(raw) as StoredWeeklyPlan) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredWeeklyPlan;
+    return Array.isArray(parsed?.entries) && parsed.entryState && typeof parsed.weekStart === 'string' ? parsed : null;
   } catch {
     return null;
   }
@@ -75,6 +78,18 @@ export function loadWeeklyPlanHistory(userId: string | null): WeeklyPlanHistoryI
   }
 }
 
+export function planTotals(plan: StoredWeeklyPlan) {
+  let planned = 0;
+  let actual = 0;
+  for (const entry of plan.entries) {
+    planned += entry.plannedHours;
+    const state = plan.entryState[entryKey(entry)];
+    // Extra hours on one game must not complete another game's slot.
+    actual += state?.done ? entry.plannedHours : Math.min(entry.plannedHours, state?.actualHours ?? 0);
+  }
+  return { planned, actual, adherence: planned > 0 ? Math.round(100 * actual / planned) : 0 };
+}
+
 /** Archives a past week's adherence into history. No-ops if that week was already archived. */
 export function archivePastWeek(userId: string | null, plan: StoredWeeklyPlan): void {
   if (typeof window === 'undefined') return;
@@ -82,13 +97,7 @@ export function archivePastWeek(userId: string | null, plan: StoredWeeklyPlan): 
     const history = loadWeeklyPlanHistory(userId);
     if (history.some(h => h.weekStart === plan.weekStart)) return;
 
-    const planned = plan.entries.reduce((s, e) => s + e.plannedHours, 0);
-    const actual = plan.entries.reduce((s, e) => {
-      const state = plan.entryState[entryKey(e)];
-      return s + (state?.done ? (state.actualHours ?? e.plannedHours) : 0);
-    }, 0);
-    const adherence = planned > 0 ? Math.round((actual / planned) * 100) : 0;
-
+    const { planned, actual, adherence } = planTotals(plan);
     history.unshift({
       weekStart: plan.weekStart,
       plannedHours: Math.round(planned * 10) / 10,

@@ -2,7 +2,7 @@
 
 import { ratingLabel } from '../lib/ratings';
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { Clock, ChevronDown, ChevronUp, ListPlus, Check, Heart, Edit3, Trash2, Trophy, Sparkles, Zap, MessageCircle, ArrowLeftRight, Share2, Play } from 'lucide-react';
+import { Clock, ShoppingCart, ChevronDown, ChevronUp, ListPlus, Check, Heart, Edit3, Trash2, Trophy, Sparkles, Zap, MessageCircle, ArrowLeftRight, Share2, Play } from 'lucide-react';
 import { Game } from '../lib/types';
 import { GameWithMetrics } from '../hooks/useAnalytics';
 import {
@@ -40,6 +40,9 @@ interface GameBottomSheetProps {
   onToggleQueue: () => void;
   onToggleSpecial: () => void;
   onOpenReviewChat: () => void;
+  onAskCoach: () => void;
+  onPlanPurchase: () => void;
+  inBuyQueue: boolean;
   onCompare: () => void;
   isInQueue: boolean;
   isTimerActive?: boolean;
@@ -67,6 +70,7 @@ export function GameBottomSheet({
   onToggleQueue,
   onToggleSpecial,
   onOpenReviewChat,
+  onAskCoach, onPlanPurchase, inBuyQueue,
   onCompare,
   isInQueue,
   isTimerActive,
@@ -238,6 +242,9 @@ export function GameBottomSheet({
               </div>
               <h1 className="text-2xl font-bold text-white mb-1">{game.name}</h1>
               <div className="flex items-center gap-2 text-xs text-white/40 flex-wrap">
+                <button onClick={onAskCoach} className="inline-flex items-center gap-1.5 rounded-lg bg-purple-400/15 px-2.5 py-2 text-xs font-medium text-purple-200 hover:bg-purple-400/25">
+                  <Sparkles size={13} /> Ask Coach
+                </button>
                 {game.platform && <span>{game.platform}</span>}
                 {game.platform && game.genre && <span>·</span>}
                 {game.genre && <span>{game.genre}</span>}
@@ -735,15 +742,23 @@ export function GameBottomSheet({
         </div>
 
         {/* Sticky Actions Bar */}
-        <div className="absolute bottom-0 left-0 right-0 bg-[#0e0e16]/95 backdrop-blur-md border-t border-white/5 p-3 flex items-center gap-2">
+        <div className="absolute bottom-0 left-0 right-0 bg-[#0e0e16]/95 backdrop-blur-md border-t border-white/5 p-3 flex items-center gap-1.5 sm:gap-2">
+          {game.status === 'Wishlist' ? (
+            <button onClick={onPlanPurchase} className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-500/15 px-2 py-2.5 text-xs font-medium text-emerald-300">
+              <ShoppingCart size={14} /> {inBuyQueue ? 'View Buy Queue' : 'Plan purchase'}
+            </button>
+          ) : (
+          <>
           <button
+            aria-label="Log Time"
             onClick={() => onLogTime()}
             className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-blue-600/20 active:bg-blue-600/30 text-blue-400 rounded-lg text-xs font-medium transition-all"
           >
-            <Clock size={14} /> Log Time
+            <Clock size={14} /> <span className="hidden md:inline">Log Time</span>
           </button>
           <button
             onClick={onOpenReviewChat}
+            aria-label="Review"
             className={
               game.reviewMessages && game.reviewMessages.length > 0
                 ? 'px-3 py-2.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 bg-purple-500/20 text-purple-400 active:bg-purple-500/30'
@@ -751,9 +766,10 @@ export function GameBottomSheet({
             }
           >
             <MessageCircle size={14} />
-            Review
+            <span className="hidden md:inline">Review</span>
           </button>
           <button
+            aria-label={isInQueue ? 'Remove from Up Next' : 'Add to Up Next'}
             onClick={onToggleQueue}
             className={clsx(
               'px-3 py-2.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5',
@@ -763,9 +779,12 @@ export function GameBottomSheet({
             )}
           >
             {isInQueue ? <Check size={14} /> : <ListPlus size={14} />}
-            {isInQueue ? 'Queued' : 'Queue'}
+            <span className="hidden md:inline">{isInQueue ? 'Queued' : 'Queue'}</span>
           </button>
+          </>
+          )}
           <button
+            aria-label="Toggle special"
             onClick={onToggleSpecial}
             className={clsx(
               'p-2.5 rounded-lg transition-all',
@@ -784,12 +803,14 @@ export function GameBottomSheet({
             <ArrowLeftRight size={14} />
           </button>
           <button
+            aria-label="Edit game"
             onClick={onEdit}
             className="px-3 py-2.5 bg-white/5 active:bg-white/10 text-white/50 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5"
           >
-            <Edit3 size={14} /> Edit
+            <Edit3 size={14} /> <span className="hidden md:inline">Edit</span>
           </button>
           <button
+            aria-label="Delete game"
             onClick={onDelete}
             className="p-2.5 bg-white/5 active:bg-red-500/10 text-white/30 active:text-red-400 rounded-lg transition-all"
           >

@@ -351,7 +351,7 @@ export function HoursRace({ games, maxBars = 10, className }: HoursRaceProps) {
         />
 
         {/* Controls Row */}
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-y-2">
           <div className="flex items-center gap-1">
             <button
               onClick={() => { setIsPlaying(false); setCurrentFrameIndex(0); }}

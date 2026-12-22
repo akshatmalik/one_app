@@ -1,5 +1,7 @@
 'use client';
 
+import type { usePurchaseQueue } from '../hooks/usePurchaseQueue';
+
 import { useMemo, useState } from 'react';
 import {
   Gift, Loader2, Sparkles, Flame, Check, X, Bookmark, Play, ListPlus,
@@ -8,11 +10,11 @@ import {
 } from 'lucide-react';
 import { Game, GameRecommendation, SubscriptionTier } from '../lib/types';
 import { useSubscriptionGames } from '../hooks/useSubscriptionGames';
-import { usePurchaseQueue } from '../hooks/usePurchaseQueue';
 import { monthLabel, monthlyClaimDeadline, latestAvailableMonth } from '../lib/subscription-settings';
 import clsx from 'clsx';
 
 interface SubscriptionDropPanelProps {
+  purchaseQueue: Pick<ReturnType<typeof usePurchaseQueue>, 'watchEntries' | 'deleteEntry'>;
   games: Game[];
   userId: string | null;
   onAddGame: (data: Omit<Game, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<Game>;
@@ -37,9 +39,9 @@ function backfillLabel(months: number): string {
 type SortMode = 'match' | 'metacritic' | 'newest';
 type BucketFilter = 'all' | 'monthly' | 'catalog';
 
-export function SubscriptionDropPanel({ games, userId, onAddGame, onAddToQueue, onUpdateGame }: SubscriptionDropPanelProps) {
+export function SubscriptionDropPanel({ purchaseQueue, games, userId, onAddGame, onAddToQueue, onUpdateGame }: SubscriptionDropPanelProps) {
   const sub = useSubscriptionGames({ userId, games, onAddGame, onAddToQueue, onUpdateGame });
-  const { entries: buyEntries, deleteEntry: deleteBuyEntry } = usePurchaseQueue(userId);
+  const { watchEntries: buyEntries, deleteEntry: deleteBuyEntry } = purchaseQueue;
 
   const [backfillMonths, setBackfillMonths] = useState(6);
   const [showDismissed, setShowDismissed] = useState(false);

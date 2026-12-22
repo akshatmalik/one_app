@@ -27,8 +27,7 @@ export interface PendingProposal {
   resume: (results: AgentActionResult[]) => Promise<AgentTurn>;
 }
 
-const WELCOME =
-  "Hey! I'm your AI gaming coach — and now I can take action too. Ask me about your stats, or tell me to do things like \"log 2 hours on Elden Ring\", \"mark Hades as completed\", or \"I'm interested in Silksong and Hades 2, find their release dates and add them\". I'll always confirm before changing anything.";
+const WELCOME = "I can help pick a game, plan your week, or update your library. You’ll review any changes before I save them.";
 
 function uid(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;

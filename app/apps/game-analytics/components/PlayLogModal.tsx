@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { formatSessionDuration, sessionHours } from '../lib/session-duration';
 import { X, Plus, Trash2, Clock, Calendar, MessageSquare } from 'lucide-react';
 import { Game, PlayLog, SessionMood, SessionVibe, SessionContext } from '../lib/types';
-import { parseLocalDate } from '../lib/calculations';
+import { parseLocalDate, toDateKey } from '../lib/calculations';
 import { v4 as uuidv4 } from 'uuid';
 import clsx from 'clsx';
 
@@ -14,62 +15,50 @@ interface PlayLogModalProps {
   defaultDate?: string;
 }
 
-// Get local date in YYYY-MM-DD format (not UTC)
-function getLocalDateString(): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-const NOTE_PROMPTS = [
-  'What happened in the story?',
-  'Any frustrating moments?',
-  'Close to completing anything?',
-  'What surprised you?',
-  'How was the session overall?',
-  'Any cool discoveries?',
-  'Making good progress?',
-];
-
 export function PlayLogModal({ game, onSave, onClose, defaultDate }: PlayLogModalProps) {
   const [logs, setLogs] = useState<PlayLog[]>(game.playLogs || []);
   const [loading, setLoading] = useState(false);
-  const [notesExpanded, setNotesExpanded] = useState(false);
-  const [notesPromptIndex] = useState(() => Math.floor(Math.random() * NOTE_PROMPTS.length));
+  const [error, setError] = useState(false);
+  // Keep storage in append order like timer/quick logs. Render newest first,
+  // using insertion order to break ties between sessions on the same day.
+  const displayLogs = useMemo(() => [...logs].reverse().sort((a, b) => b.date.localeCompare(a.date)), [logs]);
   const [newLog, setNewLog] = useState<{
     date: string;
-    hours: string;
+    minutes: string;
+    seconds: string;
     notes: string;
     mood?: SessionMood;
     vibe?: SessionVibe;
     context?: SessionContext;
   }>({
-    date: defaultDate || getLocalDateString(),
-    hours: '1',
+    date: defaultDate || toDateKey(new Date()),
+    minutes: '',
+    seconds: '',
     notes: '',
   });
 
-  const addLog = () => {
-    const hours = parseFloat(newLog.hours) || 0;
-    if (hours <= 0) return; // Don't add log with 0 or negative hours
-
-    const log: PlayLog = {
+  const hours = sessionHours(Number(newLog.minutes), Number(newLog.seconds));
+  const hasDraft = !!(newLog.minutes || newLog.seconds || newLog.notes.trim() || newLog.mood || newLog.vibe || newLog.context);
+  const valid = hours !== null && !!newLog.date;
+  const changed = logs !== game.playLogs && (logs.length > 0 || !!game.playLogs?.length);
+  const canSave = hasDraft ? valid : changed;
+  const appendDraft = (): PlayLog[] => {
+    if (hours === null || !newLog.date) return logs;
+    return [...logs, {
       id: uuidv4(),
       date: newLog.date,
-      hours: hours,
-      notes: newLog.notes || undefined,
-      mood: newLog.mood,
-      vibe: newLog.vibe,
-      context: newLog.context,
-    };
-    setLogs([log, ...logs].sort((a, b) => parseLocalDate(b.date).getTime() - parseLocalDate(a.date).getTime()));
-    setNewLog({
-      date: getLocalDateString(),
-      hours: '1',
-      notes: '',
-    });
+      hours,
+      ...(newLog.notes.trim() && { notes: newLog.notes.trim() }),
+      ...(newLog.mood && { mood: newLog.mood }),
+      ...(newLog.vibe && { vibe: newLog.vibe }),
+      ...(newLog.context && { context: newLog.context }),
+    }];
+  };
+
+  const addLog = () => {
+    if (!valid) return;
+    setLogs(appendDraft());
+    setNewLog({ date: toDateKey(new Date()), minutes: '', seconds: '', notes: '' });
   };
 
   const removeLog = (id: string) => {
@@ -77,10 +66,14 @@ export function PlayLogModal({ game, onSave, onClose, defaultDate }: PlayLogModa
   };
 
   const handleSave = async () => {
+    if (loading || !canSave) return;
+    setError(false);
     setLoading(true);
     try {
-      await onSave(logs);
+      await onSave(appendDraft());
       onClose();
+    } catch {
+      setError(true);
     } finally {
       setLoading(false);
     }
@@ -89,10 +82,7 @@ export function PlayLogModal({ game, onSave, onClose, defaultDate }: PlayLogModa
   const totalLoggedHours = logs.reduce((sum, log) => sum + log.hours, 0);
   const totalHours = game.hours + totalLoggedHours; // Baseline + logged hours
 
-  // parseLocalDate imported from calculations
-
   return (
-    <>
     <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
       <div className="bg-[#12121a] border border-white/5 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col">
         {/* Header */}
@@ -102,6 +92,8 @@ export function PlayLogModal({ game, onSave, onClose, defaultDate }: PlayLogModa
             <p className="text-xs text-white/40 mt-0.5">{game.name}</p>
           </div>
           <button
+            aria-label="Close sessions"
+            disabled={loading}
             onClick={onClose}
             className="text-white/40 hover:text-white/70 hover:bg-white/5 rounded-lg p-1.5 transition-all"
           >
@@ -109,84 +101,67 @@ export function PlayLogModal({ game, onSave, onClose, defaultDate }: PlayLogModa
           </button>
         </div>
 
+        <fieldset disabled={loading} className="overflow-y-auto min-h-0 min-w-0">
         {/* Stats Bar */}
-        <div className="px-4 py-3 bg-white/[0.02] border-b border-white/5 flex items-center gap-6">
+        <div className="px-4 py-3 bg-white/[0.02] border-b border-white/5 flex items-center gap-4">
           <div>
-            <div className="text-xs text-white/40">Baseline Hours</div>
-            <div className="text-lg font-semibold text-white/40">{game.hours}h</div>
+            <div className="text-xs text-white/40">Baseline</div>
+            <div className="text-lg font-semibold text-white/40">{formatSessionDuration(game.hours)}</div>
           </div>
           <div>
-            <div className="text-xs text-white/40">Logged Hours</div>
-            <div className="text-lg font-semibold text-purple-400">{totalLoggedHours.toFixed(1)}h</div>
+            <div className="text-xs text-white/40">Logged</div>
+            <div className="text-lg font-semibold text-purple-400">{formatSessionDuration(totalLoggedHours)}</div>
           </div>
           <div>
-            <div className="text-xs text-white/40">Total Hours</div>
-            <div className="text-lg font-semibold text-white">{totalHours.toFixed(1)}h</div>
+            <div className="text-xs text-white/40">Total</div>
+            <div className="text-lg font-semibold text-white">{formatSessionDuration(totalHours)}</div>
           </div>
         </div>
 
         {/* Add New Log */}
         <div className="p-4 border-b border-white/5">
           <div className="text-xs font-medium text-white/50 mb-2">Log a Session</div>
-          <div className="flex items-end gap-2">
-            <div className="flex-1">
-              <label className="block text-[10px] text-white/30 mb-1">Date</label>
-              <input
-                type="date"
-                value={newLog.date}
+          <div className="grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_6rem_6rem] gap-2 text-xs text-white/70">
+            <label className="col-span-2 sm:col-span-1">Date
+              <input type="date" value={newLog.date}
                 onChange={e => setNewLog({ ...newLog, date: e.target.value })}
-                className="w-full px-2 py-2 bg-white/[0.03] border border-white/5 text-white rounded-lg text-xs focus:outline-none focus:bg-white/[0.05] focus:border-white/10 transition-all"
-              />
-            </div>
-            <div className="w-24">
-              <label className="block text-[10px] text-white/30 mb-1">Hours</label>
-              <input
-                type="number"
-                step="0.1"
-                min="0.1"
-                value={newLog.hours}
-                onChange={e => setNewLog({ ...newLog, hours: e.target.value })}
-                className="w-full px-2 py-2 bg-white/[0.03] border border-white/5 text-white rounded-lg text-xs focus:outline-none focus:bg-white/[0.05] focus:border-white/10 transition-all"
-                placeholder="1.0"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const current = parseFloat(newLog.hours) || 0;
-                  setNewLog({ ...newLog, hours: (current + 0.5).toString() });
-                }}
-                className="w-full mt-1 px-2 py-1 bg-purple-600/20 hover:bg-purple-600/30 text-purple-400 rounded-lg text-[10px] font-medium transition-all"
-              >
-                +0.5
-              </button>
-            </div>
-            <div className="flex-1">
-              <label className="block text-[10px] text-white/30 mb-1">Notes (optional)</label>
-              <button
-                type="button"
-                onClick={() => setNotesExpanded(true)}
-                className="w-full px-2 py-2 bg-white/[0.03] border border-white/5 text-left rounded-lg text-xs transition-all hover:bg-white/[0.05] hover:border-white/10"
-              >
-                {newLog.notes
-                  ? <span className="text-white/70 line-clamp-1">{newLog.notes}</span>
-                  : <span className="text-white/20">Add thoughts...</span>
-                }
-              </button>
-            </div>
-            <button
-              onClick={addLog}
-              disabled={!newLog.hours || parseFloat(newLog.hours) <= 0}
-              className="px-3 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-500 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <Plus size={16} />
-            </button>
+                className="mt-1 block w-full min-w-0 p-2 bg-white/5 text-white rounded-lg" />
+            </label>
+            <label>Minutes
+              <input type="number" inputMode="numeric" step={1} min={0} value={newLog.minutes}
+                onChange={e => setNewLog({ ...newLog, minutes: e.target.value })}
+                placeholder="0"
+                className="mt-1 block w-full p-2 bg-white/5 text-white rounded-lg" />
+            </label>
+            <label>Seconds
+              <input type="number" inputMode="numeric" step={1} min={0} max={59} value={newLog.seconds}
+                onChange={e => setNewLog({ ...newLog, seconds: e.target.value })}
+                placeholder="0"
+                className="mt-1 block w-full p-2 bg-white/5 text-white rounded-lg" />
+            </label>
           </div>
+          <div className="mt-2 flex gap-2">
+            {[15, 30, 60, 90].map(value => (
+              <button key={value} onClick={() => setNewLog({ ...newLog, minutes: String(value), seconds: '' })}
+                aria-pressed={hours === value / 60}
+                className="flex-1 rounded-lg bg-white/5 py-1.5 text-xs text-white/70 aria-pressed:bg-purple-500/20 aria-pressed:text-purple-200">
+                {value}m
+              </button>
+            ))}
+          </div>
+          <label className="block mt-3 text-xs text-white/70">
+            Session notes (optional)
+            <textarea rows={2} value={newLog.notes}
+              onChange={e => setNewLog({ ...newLog, notes: e.target.value })}
+              placeholder="Where should you pick up next time?"
+              className="block w-full mt-1 p-2 bg-white/5 text-white rounded-lg placeholder:text-white/40" />
+          </label>
 
           {/* Mood & Vibe Tags */}
           <div className="mt-3 space-y-2">
             <div>
               <label className="block text-[10px] text-white/30 mb-1.5">Mood (optional)</label>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {([
                   { value: 'great', label: '🔥 Great', color: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20' },
                   { value: 'good', label: '👍 Good', color: 'bg-blue-500/15 text-blue-400 border-blue-500/20' },
@@ -263,10 +238,14 @@ export function PlayLogModal({ game, onSave, onClose, defaultDate }: PlayLogModa
               </div>
             </div>
           </div>
+          <button onClick={addLog} disabled={!valid}
+            className="mt-3 flex w-full items-center justify-center gap-1 rounded-lg py-2 bg-purple-500/15 text-purple-200 text-xs font-semibold hover:bg-purple-500/25 disabled:opacity-50">
+            <Plus size={14} /> Add another session
+          </button>
         </div>
 
         {/* Logs List */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-2">
+        <div className="p-4 space-y-2">
           {logs.length === 0 ? (
             <div className="text-center py-8">
               <Clock size={32} className="mx-auto mb-2 text-white/10" />
@@ -274,13 +253,13 @@ export function PlayLogModal({ game, onSave, onClose, defaultDate }: PlayLogModa
               <p className="text-white/20 text-xs mt-1">Add your first play session above</p>
             </div>
           ) : (
-            logs.map((log) => (
+            displayLogs.map((log) => (
               <div
                 key={log.id}
                 className="group flex items-start gap-3 p-3 bg-white/[0.02] hover:bg-white/[0.04] border border-white/5 rounded-xl transition-all"
               >
-                <div className="flex-1">
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Calendar size={12} className="text-white/30" />
                     <span className="text-sm text-white/70">
                       {parseLocalDate(log.date).toLocaleDateString('en-US', {
@@ -291,7 +270,7 @@ export function PlayLogModal({ game, onSave, onClose, defaultDate }: PlayLogModa
                       })}
                     </span>
                     <span className="text-xs px-2 py-0.5 bg-purple-500/20 text-purple-400 rounded-full font-medium">
-                      {log.hours}h
+                      {formatSessionDuration(log.hours)}
                     </span>
                   </div>
                   {(log.mood || log.vibe || log.context) && (
@@ -322,13 +301,14 @@ export function PlayLogModal({ game, onSave, onClose, defaultDate }: PlayLogModa
                   {log.notes && (
                     <div className="flex items-start gap-2 mt-1.5">
                       <MessageSquare size={10} className="text-white/20 mt-0.5" />
-                      <span className="text-xs text-white/40">{log.notes}</span>
+                      <span className="text-xs break-words text-white/65">{log.notes}</span>
                     </div>
                   )}
                 </div>
                 <button
                   onClick={() => removeLog(log.id)}
-                  className="opacity-0 group-hover:opacity-100 p-1.5 text-white/30 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all"
+                  aria-label="Remove session"
+                  className="p-1.5 text-white/50 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all"
                 >
                   <Trash2 size={14} />
                 </button>
@@ -336,6 +316,10 @@ export function PlayLogModal({ game, onSave, onClose, defaultDate }: PlayLogModa
             ))
           )}
         </div>
+
+        </fieldset>
+        {error && <p role="alert" className="px-4 py-2 text-xs text-amber-300">Couldn’t save sessions. Your edits are still here. Try again.</p>}
+        {hasDraft && !valid && <p className="px-4 py-2 text-xs text-amber-300">Enter a date and a positive duration with 0–59 seconds.</p>}
 
         {/* Footer Actions */}
         <div className="p-4 border-t border-white/5 flex gap-3">
@@ -348,7 +332,7 @@ export function PlayLogModal({ game, onSave, onClose, defaultDate }: PlayLogModa
           </button>
           <button
             onClick={handleSave}
-            disabled={loading}
+            disabled={loading || !canSave}
             className="flex-1 px-4 py-2.5 bg-purple-600 text-white rounded-lg hover:bg-purple-500 transition-all text-sm font-medium disabled:opacity-50"
           >
             {loading ? 'Saving...' : 'Save Sessions'}
@@ -356,52 +340,5 @@ export function PlayLogModal({ game, onSave, onClose, defaultDate }: PlayLogModa
         </div>
       </div>
     </div>
-
-    {/* Notes bottom sheet */}
-    {notesExpanded && (
-      <div className="fixed inset-0 z-[60] flex flex-col justify-end">
-        <div
-          className="absolute inset-0 bg-black/50"
-          onClick={() => setNotesExpanded(false)}
-        />
-        <div className="relative bg-[#12121a] border-t border-white/10 rounded-t-2xl p-4 pb-8 animate-bottom-sheet-up">
-          <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mb-4" />
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-sm font-medium text-white/70">Session Notes</span>
-            <button
-              onClick={() => setNotesExpanded(false)}
-              className="text-white/30 hover:text-white/60 hover:bg-white/5 rounded-lg p-1.5 transition-all"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <textarea
-            autoFocus
-            value={newLog.notes}
-            onChange={e => setNewLog({ ...newLog, notes: e.target.value })}
-            placeholder={NOTE_PROMPTS[notesPromptIndex]}
-            rows={6}
-            className="w-full px-3 py-3 bg-white/[0.03] border border-white/5 text-white rounded-xl text-sm focus:outline-none focus:bg-white/[0.05] focus:border-purple-500/20 transition-all placeholder:text-white/20 resize-none leading-relaxed"
-          />
-          <div className="flex gap-3 mt-3">
-            {newLog.notes && (
-              <button
-                onClick={() => setNewLog({ ...newLog, notes: '' })}
-                className="px-4 py-2.5 bg-white/5 text-white/40 rounded-lg text-sm hover:bg-white/10 hover:text-white/60 transition-all"
-              >
-                Clear
-              </button>
-            )}
-            <button
-              onClick={() => setNotesExpanded(false)}
-              className="flex-1 px-4 py-2.5 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-500 transition-all"
-            >
-              Done
-            </button>
-          </div>
-        </div>
-      </div>
-    )}
-    </>
   );
 }

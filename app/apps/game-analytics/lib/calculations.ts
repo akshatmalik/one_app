@@ -11343,37 +11343,63 @@ export interface GameChemistryResult {
 }
 
 export function getGameChemistry(game: Game, allGames: Game[]): GameChemistryResult {
-  const playedGames = allGames.filter(g => getTotalHours(g) > 0);
+  return createChemistryScorer(allGames)(game);
+}
 
-  // Craving: how much you've been playing this genre/platform recently
-  let craving = 50;
-  if (game.genre) {
-    const last30Days = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const recentGenreHours = allGames
-      .filter(g => g.genre === game.genre)
-      .flatMap(g => g.playLogs ?? [])
-      .filter(l => parseLocalDate(l.date) >= last30Days)
-      .reduce((s, l) => s + l.hours, 0);
-    const totalGenreHours = allGames
-      .filter(g => g.genre === game.genre)
-      .reduce((s, g) => s + getTotalHours(g), 0);
-    // High craving if genre recently active
-    craving = Math.min(100, recentGenreHours > 5 ? 80 + recentGenreHours : 40 + recentGenreHours * 4);
+/** Share library-wide session and genre stats when ranking many games. */
+export function createChemistryScorer(allGames: Game[], now = new Date()) {
+  const genres = new Map<string, { played: number; completed: number; recentHours: number }>();
+  // Session keys are local YYYY-MM-DD. Round the cutoff up to the first
+  // eligible midnight once instead of parsing every date in the library.
+  const cutoff = new Date(now.getTime() - 30 * 86_400_000);
+  if (cutoff.getHours() || cutoff.getMinutes() || cutoff.getSeconds() || cutoff.getMilliseconds()) {
+    cutoff.setDate(cutoff.getDate() + 1);
+  }
+  const firstDate = toDateKey(cutoff);
+  let hours = 0;
+  let sessions = 0;
+  for (const game of allGames) {
+    const genre = game.genre;
+    const stats = genre ? genres.get(genre) ?? { played: 0, completed: 0, recentHours: 0 } : null;
+    let logged = 0;
+    for (const log of game.playLogs ?? []) {
+      hours += log.hours;
+      sessions++;
+      logged += log.hours;
+      if (stats && log.date >= firstDate) stats.recentHours += log.hours;
+    }
+    if (genre && stats) {
+      if (game.hours + logged > 0) {
+        stats.played++;
+        if (game.status === 'Completed') stats.completed++;
+      }
+      genres.set(genre, stats);
+    }
   }
 
-  // Session fit: compare game's average session vs overall average
+  const overallAvg = sessions ? hours / sessions : null;
+  return (game: Game): GameChemistryResult => {
+    const stats = game.genre ? genres.get(game.genre) : undefined;
+    const recentHours = stats?.recentHours ?? 0;
+    const craving = game.genre ? Math.min(100, recentHours > 5 ? 80 + recentHours : 40 + recentHours * 4) : 50;
+    const completionLikelihood = stats?.played ? Math.round(100 * stats.completed / stats.played) : 50;
+    return scoreChemistry(game, now, overallAvg, craving, completionLikelihood);
+  };
+}
+
+function scoreChemistry(
+  game: Game, now: Date, overallAvg: number | null, craving: number, completionLikelihood: number,
+): GameChemistryResult {
   let sessionFit = 60;
   const gameSessions = (game.playLogs ?? []).map(l => l.hours);
-  const allSessions = allGames.flatMap(g => g.playLogs ?? []).map(l => l.hours);
-  if (gameSessions.length > 0 && allSessions.length > 0) {
+  if (gameSessions.length > 0 && overallAvg !== null) {
     const gameAvg = gameSessions.reduce((s, h) => s + h, 0) / gameSessions.length;
-    const overallAvg = allSessions.reduce((s, h) => s + h, 0) / allSessions.length;
     const ratio = gameAvg / (overallAvg || 1);
     sessionFit = ratio >= 0.75 && ratio <= 1.5 ? 80 : ratio > 1.5 ? 65 : 55;
   }
 
   // Seasonal: genre popularity by current month
-  const currentMonth = new Date().getMonth(); // 0-11
+  const currentMonth = now.getMonth(); // 0-11
   const isSummer = currentMonth >= 5 && currentMonth <= 8;
   const isWinter = currentMonth === 11 || currentMonth <= 1;
   const genre = (game.genre || '').toLowerCase();
@@ -11384,9 +11410,9 @@ export function getGameChemistry(game: Game, allGames: Game[]): GameChemistryRes
 
   // Freshness: inverse of days since last session (not started = very fresh)
   let freshness = 80;
-  const logs = (game.playLogs ?? []).sort((a, b) => b.date.localeCompare(a.date));
-  if (logs.length > 0) {
-    const daysSince = Math.floor((Date.now() - parseLocalDate(logs[0].date).getTime()) / (24 * 60 * 60 * 1000));
+  const latest = game.playLogs?.reduce((date, log) => log.date > date ? log.date : date, '');
+  if (latest) {
+    const daysSince = Math.floor((now.getTime() - parseLocalDate(latest).getTime()) / 86_400_000);
     freshness = Math.max(10, Math.min(90, 100 - daysSince * 2));
   }
 
@@ -11398,16 +11424,6 @@ export function getGameChemistry(game: Game, allGames: Game[]): GameChemistryRes
     const lastAvg = lastHalf.reduce((s, h) => s + h, 0) / lastHalf.length;
     const firstAvg = firstHalf.reduce((s, h) => s + h, 0) / firstHalf.length;
     momentum = lastAvg > firstAvg ? Math.min(90, 50 + (lastAvg - firstAvg) * 10) : Math.max(20, 50 - (firstAvg - lastAvg) * 5);
-  }
-
-  // Completion likelihood: genre completion rate in your library
-  let completionLikelihood = 50;
-  if (game.genre) {
-    const sameGenre = playedGames.filter(g => g.genre === game.genre);
-    if (sameGenre.length > 0) {
-      const rate = sameGenre.filter(g => g.status === 'Completed').length / sameGenre.length;
-      completionLikelihood = Math.round(rate * 100);
-    }
   }
 
   const factors: ChemistryFactors = { craving, sessionFit, seasonal, freshness, momentum, completionLikelihood };
@@ -11539,7 +11555,8 @@ export function generateWeeklyPlan(
   queueGames: Game[],
   allGames: Game[],
   weeklyHoursBudget: number,
-  weekStartDate: Date
+  weekStartDate: Date,
+  excludedDates: ReadonlySet<string> = new Set(),
 ): WeeklyPlanResult {
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -11568,8 +11585,9 @@ export function generateWeeklyPlan(
     fresh: 0, warming: 8, getting_awkward: 18, embarrassing: 28, hall_of_shame: 38,
   };
 
+  const chemistryFor = createChemistryScorer(allGames, weekStartDate);
   const scored = candidates.map(game => {
-    const chemistry = getGameChemistry(game, allGames);
+    const chemistry = chemistryFor(game);
     const shame = getQueueShameData(game, allGames);
     const urgency = shame ? (shameUrgencyBonus[shame.tier] ?? 0) : 0;
     return { game, chemistry, priority: chemistry.score * 0.7 + urgency * 0.8 };
@@ -11582,28 +11600,45 @@ export function generateWeeklyPlan(
     featured.map(f => [f.game.id, (f.priority / totalPriority) * weeklyHoursBudget])
   );
 
-  // Distribute the weekly budget across days using the user's real day-of-week rhythm
+  // Only schedule days still available this week. Allocate whole tenths of
+  // an hour, keeping the rounded total within budget even for short weeks.
   const pattern = getPlayPatterns(allGames);
-  const totalPct = pattern.dayOfWeek.reduce((s, d) => s + d.percentage, 0);
-  const dayWeights = pattern.dayOfWeek.map(d => (totalPct > 0 ? d.percentage / totalPct : 1 / 7));
-  const dayBudgets = weekDates.map(d => Math.round(weeklyHoursBudget * dayWeights[d.getDay()] * 2) / 2);
-
-  const order = dayBudgets
-    .map((budget, i) => ({ budget, i }))
-    .sort((a, b) => b.budget - a.budget);
+  // A small history shouldn't put an entire week's hours into one session.
+  const available = weekDates
+    .map((date, i) => ({ i, date, weight: 1 + Math.min(10, pattern.dayOfWeek[date.getDay()].sessions) }))
+    .filter(({ date }) => formatLocalISODate(date) >= formatLocalISODate(weekStartDate)
+      && !excludedDates.has(formatLocalISODate(date)));
+  const totalWeight = available.reduce((sum, day) => sum + day.weight, 0);
+  const tenths = Math.max(0, Math.min(available.length * 240, Math.round(weeklyHoursBudget * 10)));
+  const order = available.map(({ i, weight }) => {
+    const share = tenths * (totalWeight ? weight / totalWeight : 1 / available.length);
+    return { i, units: Math.floor(share), fraction: share % 1 };
+  }).sort((a, b) => b.fraction - a.fraction);
+  const remainder = tenths - order.reduce((sum, day) => sum + day.units, 0);
+  order.slice(0, remainder).forEach(day => day.units++);
+  // Never schedule more than one calendar day of play in a slot.
+  let overflow = 0;
+  for (const day of order) {
+    overflow += Math.max(0, day.units - 240);
+    day.units = Math.min(day.units, 240);
+  }
+  for (const day of order) {
+    const extra = Math.min(overflow, 240 - day.units);
+    day.units += extra;
+    overflow -= extra;
+  }
+  order.sort((a, b) => b.units - a.units);
 
   const entries: WeeklyPlanEntry[] = [];
-  for (const { budget, i } of order) {
-    if (budget <= 0) continue;
+  for (const { units, i } of order) {
+    if (units === 0) continue;
     let best = featured[0];
     let bestRemaining = -Infinity;
     for (const f of featured) {
       const r = remaining.get(f.game.id) ?? 0;
       if (r > bestRemaining) { bestRemaining = r; best = f; }
     }
-    if (bestRemaining <= 0) break;
-
-    const plannedHours = Math.min(budget, Math.max(0.5, bestRemaining));
+    const plannedHours = units / 10;
     remaining.set(best.game.id, (remaining.get(best.game.id) ?? 0) - plannedHours);
 
     const date = weekDates[i];
@@ -11753,7 +11788,7 @@ export function getShelfLifeExpiry(game: Game, allGames: Game[]): ShelfLifeExpir
   }
 
   const now = new Date();
-  const logs = (game.playLogs ?? []).sort((a, b) => b.date.localeCompare(a.date));
+  const logs = [...(game.playLogs ?? [])].sort((a, b) => b.date.localeCompare(a.date));
   const lastPlayDate = logs.length > 0 ? parseLocalDate(logs[0].date) : null;
   const startDate = game.startDate ? parseLocalDate(game.startDate) : lastPlayDate;
 

@@ -66,6 +66,7 @@ export interface Game {
   genre?: string;
   franchise?: string; // Game franchise/series (e.g., "The Witcher", "Final Fantasy")
   purchaseSource?: PurchaseSource;
+  purchaseQueueEntryId?: string;
   // Subscription/Free game tracking
   acquiredFree?: boolean; // Was this game acquired for free?
   originalPrice?: number; // Original value of the game (for calculating savings)
@@ -338,11 +339,14 @@ export interface PurchaseQueueEntry {
   id: string;
   userId: string;
 
-  // Game identity (from RAWG search)
+  // Stable library and RAWG links, optional on legacy entries
+  gameId?: string;
+  rawgId?: number;
   gameName: string;
   thumbnail?: string;
   platform?: string;
   genre?: string;
+  releaseDateOverride?: boolean; // Keep a manual Buy Queue date when Radar changes.
   releaseDate?: string;       // ISO date string from RAWG; undefined = TBA
   metacriticScore?: number;
   rawgRating?: number;
