@@ -1,3 +1,4 @@
+import { coverage, type Unlock } from './play-coverage';
 import { differenceInCalendarDays, parseISO, format } from 'date-fns';
 import type { SaleWindow } from './sale-windows';
 import { purchaseMatches, samePurchase } from './purchase';
@@ -9,6 +10,7 @@ interface CalendarInputs {
   windows: Window[];
   weeklyHours: number;
   ownedHours: number;
+  unlocks?: Unlock[];
   typical: number;
   budget: number | null;
   limits?: Record<string, number>;
@@ -40,13 +42,14 @@ function projectedPrice(entry: PurchaseQueueEntry, date: string, ignoreTargets: 
   };
 }
 
-export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical, budget, limits = {}, includeOptional, ignoreTargets = false, entries, games }: CalendarInputs) {
+export function saleCalendar({ today, windows, weeklyHours, ownedHours, unlocks = [], typical, budget, limits = {}, includeOptional, ignoreTargets = false, entries, games }: CalendarInputs) {
   const upcoming = windows.filter(w => w.end >= today).sort((a, b) => a.start.localeCompare(b.start));
   const events = upcoming.filter((w, i) => !i || (w.start > today && w.start !== upcoming[i - 1].start)).slice(0, 5);
   const hoursBetween = (from: string, to: string) =>
     differenceInCalendarDays(parseISO(to), parseISO(from)) * weeklyHours / 7;
-  const preSaleHours = events.length && events[0].start > today ? hoursBetween(today, events[0].start) : 0;
-  let carry = Math.max(0, ownedHours - preSaleHours);
+  const first = events[0]?.start;
+  const before = coverage(today, first && first > today ? first : today, ownedHours, weeklyHours, unlocks);
+  let carry = before.carry;
   const purchased: PurchaseQueueEntry[] = [];
   const candidates = entries.flatMap(entry => {
     const optional = entry.intent === 'maybe' || !!entry.isMaybe || entry.purchaseDecision === 'potential';
@@ -82,9 +85,9 @@ export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical,
     let gap = 0;
     let spend = 0;
     const consume = (until: string) => {
-      const demand = hoursBetween(cursor, until);
-      gap += Math.max(0, demand - carry);
-      carry = Math.max(0, carry - demand);
+      const period = coverage(cursor, until, carry, weeklyHours, unlocks);
+      gap += period.gap;
+      carry = period.carry;
       cursor = until;
     };
     const dates = new Set([start]);
@@ -99,7 +102,7 @@ export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical,
     for (const date of [...dates].sort()) {
       consume(date);
       for (const { entry, release, optional, hours } of candidates) {
-        if (carry + 1e-6 >= hoursBetween(date, next.start)) break;
+        if (!coverage(date, next.start, carry, weeklyHours, unlocks).gap) break;
         if ((release && release > date) || (entry.buyByDate && entry.buyByDate < date) ||
             purchased.some(p => p.id === entry.id || samePurchase(p, entry))) continue;
         const projection = projectedPrice(entry, date, ignoreTargets);
@@ -120,7 +123,7 @@ export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical,
     return { sale, next, required, opening, picks, spend, gap: gap < 1e-6 ? 0 : gap, carry };
   });
   const savings = rows.flatMap(row => row.picks).reduce((sum, pick) => sum + (pick.savings ?? 0), 0);
-  const preSaleGap = Math.max(0, preSaleHours - ownedHours);
+  const preSaleGap = before.gap;
   const uncoveredHours = rows.reduce((sum, row) => sum + row.gap, preSaleGap);
   return { rows, total, savings, count: purchased.length, preSaleGap, uncoveredHours };
 }

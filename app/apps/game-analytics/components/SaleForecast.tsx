@@ -58,8 +58,8 @@ export function SaleForecast({ limits, today, queue, games, watchEntries, userId
   const budget = cap === '' ? null : Math.max(0, Number(cap));
   const calendarInputs = useMemo(() => ({
     today: now, windows, weeklyHours, budget, limits, games, entries: watchEntries, includeOptional: optional,
-    ownedHours: queueHours + (useBacklog ? backlogHours : 0), typical: result.typical,
-  }), [now, windows, weeklyHours, budget, limits, games, watchEntries, optional, queueHours, useBacklog, backlogHours, result.typical]);
+    unlocks: result.unlocks, ownedHours: queueHours + (useBacklog ? backlogHours : 0), typical: result.typical,
+  }), [now, windows, weeklyHours, budget, limits, games, watchEntries, optional, queueHours, useBacklog, backlogHours, result.typical, result.unlocks]);
   const baseline = useMemo(() => saleCalendar(calendarInputs), [calendarInputs]);
   const calendar = useMemo(() => ignoreTargets
     ? saleCalendar({ ...calendarInputs, ignoreTargets: true })
@@ -101,7 +101,8 @@ export function SaleForecast({ limits, today, queue, games, watchEntries, userId
       </div>
       <div aria-live="polite" className="space-y-2">
         <p className="text-lg font-semibold text-white">{gap ? `${hours(gap)} short · ~${needed} more game${needed === 1 ? '' : 's'}` : 'Wait for the sale'}</p>
-        <p>Up Next has {hours(queueHours)} left, enough until {day(result.queueEnd)}. You’ll play about {hours(required)} by the sale.</p>
+        <p>Up Next covers {hours(required - gap)} of {hours(required)} before the sale. {gap > 0 && (queueHours ? `First gap around ${day(result.queueEnd)}.` : "Your gap starts today.")}</p>
+        {result.unlocks.length > 0 && <p className="text-xs text-cyan-200">Your queue pauses until {day(parseLocalDate(result.unlocks[0].date))} if you finish the earlier games first. Later games count only when available.</p>}
         {[
           ['No purchases', 0],
           ['Use owned backlog', backlogHours],
@@ -112,7 +113,7 @@ export function SaleForecast({ limits, today, queue, games, watchEntries, userId
             <div key={label} className="space-y-1">
               <div className="flex flex-wrap justify-between gap-1"><span>{label}</span><span className={left ? 'text-amber-200' : 'text-emerald-200'}>{left ? hours(left) + ' short' : 'Covered'}</span></div>
               <div className="flex overflow-hidden rounded-full h-2 bg-white/10" aria-hidden>
-                <div className="bg-cyan-400" style={{ width: Math.min(100, queueHours / required * 100) + '%' }} />
+                <div className="bg-cyan-400" style={{ width: Math.min(100, (required - gap) / required * 100) + '%' }} />
                 <div className="bg-emerald-400" style={{ width: Math.min(gap, Number(extra)) / required * 100 + '%' }} />
               </div>
             </div>

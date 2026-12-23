@@ -60,3 +60,15 @@ test('exclude wishlisted and finished games from owned coverage', () => {
   assert.equal(result.queueHours, 0);
   assert.equal(result.backlogHours, 10);
 });
+
+test('a deferred queue cannot cover earlier days even with a long game behind it', () => {
+  const later = { ...game, id: 'later', playNotBefore: '2027-01-05' };
+  const last = { ...game, id: 'last', expectedHours: 50 };
+  const queue = [game, later, last];
+  const result = purchaseForecast({ ...args, queue, games: queue });
+  assert.equal(result.gap, 5);
+  assert.equal(result.queueEnd.getTime(), new Date(2026, 11, 31).getTime());
+  assert.equal(result.picks[0].playOn.getTime(), result.queueEnd.getTime());
+  assert.equal(result.remaining, 0);
+  assert.deepEqual(result.unlocks.map(u => u.date), ['2027-01-05', '2027-01-05']);
+});

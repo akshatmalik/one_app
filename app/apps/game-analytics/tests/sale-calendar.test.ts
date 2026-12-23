@@ -96,3 +96,13 @@ test('without targets expired offers use retail or skip a game with no usable pr
   assert.equal(plan.total, 60);
   assert.equal(plan.savings, 0);
 });
+
+test('deferred hours avoid unnecessary buys and carry once across sale boundaries', () => {
+  const unlocks = [{date: '2026-01-03', hours: 5}, {date: '2026-01-08', hours: 7}];
+  const result = saleCalendar({ ...options, unlocks });
+  assert.deepEqual(result.rows.map(row => row.opening), [2, 7, 0, 3]);
+  assert.deepEqual(result.rows.map(row => row.picks.length), [0, 0, 1, 1]);
+  const early = saleCalendar({ ...options, windows: options.windows.slice(1), unlocks: [{date:'2026-01-06',hours:10}] });
+  assert.equal(early.preSaleGap, 3);
+  assert.equal(early.rows[0].opening, 8);
+});
