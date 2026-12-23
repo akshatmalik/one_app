@@ -129,6 +129,14 @@ export function reviewPlan(raw: string, games: Game[], purchases: PurchaseQueueE
             fields.releaseDate = a.release;
             parts.push('release ' + a.release);
           }
+          if (a.playNotBefore != null) {
+            if (g.queuePosition == null || !['Not Started','In Progress','Pick Up Later'].includes(fields.status ?? g.status))
+              throw Error('Choose an active Up Next game.');
+            if (a.playNotBefore !== '' && (!validDate(a.playNotBefore) || a.playNotBefore < today))
+              throw Error('Choose today or a future play date.');
+            fields.playNotBefore = a.playNotBefore;
+            parts.push(a.playNotBefore ? 'play from ' + a.playNotBefore : 'clear earliest play date');
+          }
           if (a.length != null) {
             if (!amount(a.length,10000) || !a.length) throw Error('Invalid length');
             fields.expectedHours = a.length;
@@ -154,7 +162,7 @@ Allowed objects:
 {"kind":"queue","names":["first game","second game"]} moves these titles to front, keeping others.
 {"kind":"offer","name":"game","currentPrice":24.99,"endsOn":"YYYY-MM-DD"} only when the player asks to track an actual current store offer with a stated end date. Never use a hoped-for price, predicted discount, or general sale window. Ask if the price or expiry is unclear. Keep separate from a purchase decision.
 {"kind":"purchase","name":"game","decision":"now|sale|discount|deadline|potential|reconsider","discount":40,"price":30,"by":"YYYY-MM-DD"} price is target, discount is percent off, reconsider defers a purchase. Never delete.
-{"kind":"game","name":"game","status":"In Progress|Completed|Not Started|Pick Up Later|Abandoned","rating":8,"release":"YYYY-MM-DD","length":25} length is estimated total hours.
+{"kind":"game","name":"game","status":"In Progress|Completed|Not Started|Pick Up Later|Abandoned","rating":8,"release":"YYYY-MM-DD","length":25,"playNotBefore":"YYYY-MM-DD"} length is estimated total hours. Use playNotBefore only for an explicit earliest play date, or "" to clear that restriction. Deferring play alone leaves release, purchase, status and queue order unchanged.
 {"kind":"wishlist","name":"game"}
 {"kind":"budget","period":"YYYY-MM or YYYY","amount":100}
 {"kind":"sale","name":"Winter sale","start":"YYYY-MM-DD","end":"YYYY-MM-DD"} only explicit user supplied windows.

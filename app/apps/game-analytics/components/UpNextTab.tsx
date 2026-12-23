@@ -46,6 +46,7 @@ import clsx from 'clsx';
 interface UpNextTabProps {
   weeklyPlan: ReturnType<typeof useWeeklyPlan>;
   onPaceChange: (hours: number) => void;
+  onPlayDate: (id: string, date: string) => Promise<void>;
   onOpenGame: (gameId: string) => void;
   onOpenCalendar: () => void;
   userId: string | null;
@@ -67,7 +68,7 @@ interface UpNextTabProps {
 type AIMode = 'hype' | 'roast' | 'narrative' | 'advisor' | null;
 
 export function UpNextTab({
-  weeklyPlan, onPaceChange, onOpenGame, onOpenCalendar,
+  weeklyPlan, onPaceChange, onPlayDate, onOpenGame, onOpenCalendar,
   userId,
   queuedGames,
   availableGames,
@@ -708,6 +709,11 @@ export function UpNextTab({
                       onStartGame={onStartGame ? () => onStartGame(game) : undefined}
                     />
 
+                    {['Not Started', 'In Progress', 'Pick Up Later'].includes(game.status) && (
+                      <EarliestPlayDate key={game.playNotBefore} name={game.name} today={weeklyPlan.today}
+                        value={game.playNotBefore} onSave={date => onPlayDate(game.id, date)} />
+                    )}
+
                     {/* Smart chirp after card (template-based) */}
                     {smartChirp && index <= 1 && !aiChirp && (
                       <ChirpBubble
@@ -847,5 +853,47 @@ function RivalryCard({ rivalry }: { rivalry: RivalryData }) {
       {/* Insight */}
       <p className="text-xs text-white/30 text-center mt-3 italic">{rivalry.insight}</p>
     </div>
+  );
+}
+
+function EarliestPlayDate({ name, today, value, onSave }: {
+  name: string;
+  today: string;
+  value?: string;
+  onSave: (date: string) => Promise<void>;
+}) {
+  const [date, setDate] = useState(value && value >= today ? value : '');
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function save(next: string) {
+    setSaving(true);
+    setFailed(false);
+    try {
+      await onSave(next);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <details className="px-3 text-xs text-gray-400">
+      <summary className="cursor-pointer py-3">
+        {value && value > today ? <span className="text-cyan-300">Play from {value}</span> : 'Set earliest play date'}
+      </summary>
+      <form className="flex flex-wrap items-center gap-2 pb-2" onSubmit={event => {
+        event.preventDefault();
+        void save(date);
+      }}>
+        <input type="date" required min={today} value={date} disabled={saving}
+          aria-label={`Earliest play date for ${name}`} onChange={event => setDate(event.target.value)}
+          className="min-w-0 rounded-lg bg-white/10 p-2 text-base text-white [color-scheme:dark]" />
+        <button disabled={saving || !date || date === value} className="rounded-lg bg-cyan-400/10 p-3 text-cyan-300 disabled:opacity-50">Save</button>
+        {value && <button type="button" disabled={saving} className="p-3" onClick={() => void save('')}>Clear</button>}
+        {failed && <span role="alert" className="text-red-300">Couldn’t save. Try again.</span>}
+      </form>
+    </details>
   );
 }

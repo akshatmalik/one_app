@@ -30,7 +30,7 @@ export function useWeeklyPlan(
     setHistory(loadWeeklyPlanHistory(userId));
   }, [userId, weekStart, ready]);
 
-  const plan = useMemo(() => stored ? withSessionProgress(stored, allGames) : null, [stored, allGames]);
+  const plan = useMemo(() => stored ? withSessionProgress(stored, allGames, today) : null, [stored, allGames, today]);
   const save = (next: StoredWeeklyPlan) => {
     if (next.weekStart !== weekStart) return;
     setStored(next);

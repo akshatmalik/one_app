@@ -3,7 +3,7 @@ import { entryKey, type StoredWeeklyPlan } from './weekly-plan-storage';
 import type { Game } from './types';
 
 /** Overlay the current log totals. Never write computed checkmarks into manual state. */
-export function withSessionProgress(stored: StoredWeeklyPlan, games: Game[]): StoredWeeklyPlan {
+export function withSessionProgress(stored: StoredWeeklyPlan, games: Game[], today?: string): StoredWeeklyPlan {
   const byId = new Map(games.map(game => [game.id, game]));
   const entryState = { ...stored.entryState };
   const entries = stored.entries.map(entry => {
@@ -22,6 +22,10 @@ export function withSessionProgress(stored: StoredWeeklyPlan, games: Game[]): St
       };
     }
     return { ...entry, gameName: game.name, thumbnail: game.thumbnail };
+  }).filter(entry => {
+    const from = byId.get(entry.gameId)?.playNotBefore;
+    const state = entryState[entryKey(entry)];
+    return !today || entry.date < today || !from || entry.date >= from || state?.done || !!state?.actualHours;
   });
   return { ...stored, entries, entryState };
 }

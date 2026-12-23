@@ -33,6 +33,7 @@ export function rankTonight(
 
   const picks: TonightPick[] = [];
   for (const game of games) {
+    if (game.playNotBefore && game.playNotBefore > today) continue;
     if (game.status !== 'In Progress' && game.status !== 'Pick Up Later' && game.status !== 'Not Started') continue;
     const chemistry = chemistryFor(game);
     let latest = '';

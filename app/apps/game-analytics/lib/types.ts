@@ -90,6 +90,7 @@ export interface Game {
   rawgRating?: number;
   awards?: GameAward[]; // User-given awards across all tiers
   isSpecial?: boolean; // Exceptional games the user loved despite any flaws
+  playNotBefore?: string; // Earliest local play date (YYYY-MM-DD), empty to clear
   queuePosition?: number; // Position in "Up Next" queue (1 = next to play, 2 = after that, etc.)
   createdAt: string;
   updatedAt: string;

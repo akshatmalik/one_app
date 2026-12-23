@@ -80,7 +80,8 @@ export function buildPlaythroughTimeline(
     if (game.status === 'Completed' || game.status === 'Abandoned') continue;
     const remainingHours = getRemainingHours(game, allGames);
     const weeks = remainingHours / pace;
-    const segStart = new Date(cursor);
+    const earliest = parseReleaseDate(game.playNotBefore);
+    const segStart = earliest && earliest > cursor ? earliest : new Date(cursor);
     const segEnd = addDays(segStart, Math.ceil(weeks * 7));
     segments.push({
       game,

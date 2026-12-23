@@ -78,3 +78,13 @@ test('offers require an existing purchase plan, precise price and nonexpired dat
   }
   assert.equal(parse([{...offer,currentPrice:0}]).proposals.length,1);
 });
+
+test('earliest play date only changes the queued game’s scheduling field', () => {
+  const request = (playNotBefore: string) => parse([{kind:'game',name:a.name,playNotBefore}]);
+  for (const date of ['2027-01-01', '']) {
+    assert.deepEqual(request(date).proposals[0].change, {kind:'game',id:a.id,fields:{playNotBefore:date}});
+  }
+  for (const date of ['2026-12-21', '2027-02-30']) {
+    assert.equal(request(date).questions.length, 1);
+  }
+});

@@ -11582,6 +11582,7 @@ export function generateWeeklyPlan(
   const summaryBase = { weekStart: formatLocalISODate(monday), weekEnd: formatLocalISODate(weekDates[6]) };
 
   const candidates = queueGames.filter(g =>
+    (!g.playNotBefore || g.playNotBefore <= summaryBase.weekEnd) &&
     g.queuePosition != null && (g.status === 'Not Started' || g.status === 'In Progress')
   );
 
@@ -11601,7 +11602,10 @@ export function generateWeeklyPlan(
     return { game, chemistry, priority: chemistry.score * 0.7 + urgency * 0.8 };
   }).sort((a, b) => b.priority - a.priority);
 
-  const featured = scored.slice(0, Math.min(4, scored.length));
+  const eligibleOn = (date: string) => scored.filter(({ game }) =>
+    !game.playNotBefore || game.playNotBefore <= date
+  ).slice(0, 4);
+  const featured = eligibleOn(summaryBase.weekEnd);
   const totalPriority = featured.reduce((s, f) => s + f.priority, 0) || 1;
 
   const remaining = new Map<string, number>(
@@ -11615,7 +11619,8 @@ export function generateWeeklyPlan(
   const available = weekDates
     .map((date, i) => ({ i, date, weight: 1 + Math.min(10, pattern.dayOfWeek[date.getDay()].sessions) }))
     .filter(({ date }) => formatLocalISODate(date) >= formatLocalISODate(weekStartDate)
-      && !excludedDates.has(formatLocalISODate(date)));
+      && !excludedDates.has(formatLocalISODate(date))
+      && eligibleOn(formatLocalISODate(date)).length > 0);
   const totalWeight = available.reduce((sum, day) => sum + day.weight, 0);
   const tenths = Math.max(0, Math.min(available.length * 240, Math.round(weeklyHoursBudget * 10)));
   const order = available.map(({ i, weight }) => {
@@ -11640,9 +11645,10 @@ export function generateWeeklyPlan(
   const entries: WeeklyPlanEntry[] = [];
   for (const { units, i } of order) {
     if (units === 0) continue;
-    let best = featured[0];
+    const eligible = eligibleOn(formatLocalISODate(weekDates[i]));
+    let best = eligible[0];
     let bestRemaining = -Infinity;
-    for (const f of featured) {
+    for (const f of eligible) {
       const r = remaining.get(f.game.id) ?? 0;
       if (r > bestRemaining) { bestRemaining = r; best = f; }
     }

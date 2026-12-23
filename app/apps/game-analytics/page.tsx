@@ -1816,6 +1816,7 @@ function GamingWorkspace() {
           {tabMode === 'up-next' && (
             <UpNextTab
               weeklyPlan={weeklyPlan}
+              onPlayDate={async (id, playNotBefore) => { await updateGame(id, { playNotBefore }); }}
               onPaceChange={weeklyHours => changeSettings({ ...settings, weeklyHours })}
               onOpenCalendar={() => setShowCalendarSync(true)}
               onOpenGame={gameId => setDetailGame(gamesWithMetrics.find(g => g.id === gameId) ?? null)}
