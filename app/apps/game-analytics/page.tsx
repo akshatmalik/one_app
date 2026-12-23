@@ -319,7 +319,7 @@ function GamingWorkspace() {
     localStorage.setItem(monthKey,JSON.stringify(next));
     setMonths(next);
   };
-  const [coach, setCoach] = useState<{ gameId?: string } | null>(null);
+  const [coach, setCoach] = useState<{ gameId?: string; minimized?: boolean } | null>(null);
   useEffect(() => {
     if (typeof window !== 'undefined') localStorage.setItem('ga-last-tab', tabMode);
   }, [tabMode]);
@@ -992,7 +992,7 @@ function GamingWorkspace() {
     { id: 'nav-games', label: 'Library', keywords: 'games', subtitle: 'Your full library', group: 'Navigate', icon: <List size={15} />, onRun: () => setTabMode('games') },
     { id: 'nav-timeline', label: 'Timeline', subtitle: 'Monthly history of events', group: 'Navigate', icon: <Calendar size={15} />, onRun: () => setTabMode('timeline') },
     { id: 'nav-stats', label: 'Stats', subtitle: 'Charts, trophies, breakdowns', group: 'Navigate', icon: <BarChart3 size={15} />, onRun: () => setTabMode('stats') },
-    { id: 'nav-ai-coach', label: 'Assistant', subtitle: 'Ask about your games or update your library', group: 'Navigate', icon: <MessageCircle size={15} />, onRun: () => setCoach({}) },
+    { id: 'nav-ai-coach', label: 'Assistant', subtitle: 'Paste a conversation, plan purchases or update games', group: 'Navigate', icon: <MessageCircle size={15} />, onRun: () => setCoach({}) },
     { id: 'nav-up-next', label: 'Up Next', subtitle: 'Plan your week and play order', group: 'Navigate', icon: <ListOrdered size={15} />, onRun: () => setTabMode('up-next') },
     { id: 'nav-discover', label: 'Discover', subtitle: 'Recommendations & PS Plus', group: 'Navigate', icon: <Compass size={15} />, onRun: () => setTabMode('discover') },
     { id: 'nav-release-radar', label: 'Release Radar', subtitle: 'Upcoming games, dates, and AI picks', group: 'Navigate', icon: <Radar size={15} />, onRun: () => setTabMode('release-radar') },
@@ -1093,10 +1093,10 @@ function GamingWorkspace() {
                 <kbd className="hidden sm:inline-block text-[10px] text-white/30 border border-white/10 rounded px-1 py-0.5">⌘K</kbd>
               </button>
               <button
-                onClick={() => setCoach({})}
+                onClick={() => setCoach(prev=>({...prev,minimized:false}))}
                 className="flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-violet-400/20 bg-violet-400/10 px-3 py-2 text-sm font-medium text-violet-200 hover:bg-violet-400/20"
               >
-                <Sparkles size={15} /> Assistant
+                <Sparkles size={15} /> {coach?.minimized ? 'Resume chat' : 'Assistant'}
               </button>
               <ErrorLogButton onClick={() => setShowErrorLog(true)} />
               <button
@@ -1800,9 +1800,15 @@ function GamingWorkspace() {
 
           {coach && (
             <AIChatTab
+              key={coach.gameId ?? 'general'}
+              minimized={!!coach.minimized}
+              onMinimize={() => setCoach({...coach,minimized:true})}
               planning={coachPlanning}
               allGames={games}
               executors={aiExecutors}
+              tools={{userId:user?.uid ?? null, setOrder:setQueueOrder, months, setMonth,
+                setPace:weeklyHours=>changeSettings({...settings,weeklyHours}),
+                updatePurchase:purchaseQueue.updateEntry, available:!purchaseQueue.loading && !purchaseQueue.loadFailed}}
               onBack={() => setCoach(null)}
             />
           )}

@@ -27,7 +27,7 @@ export interface PendingProposal {
   resume: (results: AgentActionResult[]) => Promise<AgentTurn>;
 }
 
-const WELCOME = "I can help pick a game, plan your week, or update your library. You’ll review any changes before I save them.";
+const WELCOME = "Ask me to update your library or log a session. Use Paste plan for a ChatGPT conversation, sale dates, budgets or a new queue order.";
 
 function uid(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -39,6 +39,7 @@ function uid(): string {
  */
 export function useAIAgent(params: {
   context: AgentChatContext;
+  record: (line: string) => void;
   games: Game[];
   executors: AgentExecutors;
 }) {
@@ -120,6 +121,7 @@ export function useAIAgent(params: {
       }
     }
 
+    params.record(results.map(r => r.summary).join('\n'));
     try {
       const turn = await proposal.resume(results);
       applyTurn(turn);
@@ -136,7 +138,7 @@ export function useAIAgent(params: {
     } finally {
       setIsLoading(false);
     }
-  }, [pending, isLoading, applyTurn, pushAssistant]);
+  }, [pending, isLoading, applyTurn, pushAssistant, params]);
 
   const cancelPending = useCallback(() => {
     if (!pending) return;
@@ -146,6 +148,7 @@ export function useAIAgent(params: {
 
   return {
     messages,
+    resetChat: () => setMessages(previous => previous.slice(0,1)),
     isLoading,
     pending,
     sendMessage,
