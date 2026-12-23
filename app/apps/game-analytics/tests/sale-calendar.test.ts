@@ -74,3 +74,25 @@ test('a cheaper recorded offer counts through its last day and saves against ret
   assert.equal(pick.priceSource, 'recorded');
   assert.equal(pick.savings, 38);
 });
+
+test('missing a target can reduce coverage under the same spending limit', () => {
+  const inputs = { ...options, budget: 40 };
+  const baseline = saleCalendar(inputs);
+  const stress = saleCalendar({ ...inputs, ignoreTargets: true });
+  assert.equal(baseline.total, 40);
+  assert.equal(baseline.uncoveredHours, 6);
+  assert.equal(stress.total, 30);
+  assert.equal(stress.count, 1);
+  assert.equal(stress.uncoveredHours, 16);
+  assert.equal(inputs.entries[0].targetPrice, 20);
+});
+
+test('without targets expired offers use retail or skip a game with no usable price', () => {
+  const expired = { offerEndsOn: '2025-12-31', targetDiscountPercent: 50 };
+  const entries = [entry('A', expired), entry('B', { ...expired, msrpEstimate: 60, targetPrice: undefined })];
+  const plan = saleCalendar({ ...options, entries, ignoreTargets: true });
+  assert.equal(plan.count, 1);
+  assert.equal(plan.rows[0].picks[0].priceSource, 'retail');
+  assert.equal(plan.total, 60);
+  assert.equal(plan.savings, 0);
+});

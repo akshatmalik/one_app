@@ -13,6 +13,7 @@ interface CalendarInputs {
   budget: number | null;
   limits?: Record<string, number>;
   includeOptional: boolean;
+  ignoreTargets?: boolean;
   entries: PurchaseQueueEntry[];
   games: Game[];
 }
@@ -23,11 +24,11 @@ type ProjectedPrice = {
   savings: number | null;
 };
 
-function projectedPrice(entry: PurchaseQueueEntry, date: string): ProjectedPrice | undefined {
+function projectedPrice(entry: PurchaseQueueEntry, date: string, ignoreTargets: boolean): ProjectedPrice | undefined {
   const current = entry.offerEndsOn && entry.offerEndsOn < date ? undefined : entry.currentPrice;
-  const target = entry.targetPrice ?? (entry.targetDiscountPercent && entry.msrpEstimate
+  const target = ignoreTargets ? undefined : entry.targetPrice ?? (entry.targetDiscountPercent && entry.msrpEstimate
     ? Math.round(entry.msrpEstimate * (100 - entry.targetDiscountPercent)) / 100 : undefined);
-  if (target == null && entry.targetDiscountPercent) return undefined;
+  if (!ignoreTargets && target == null && entry.targetDiscountPercent) return undefined;
   const retail = entry.msrpEstimate;
   const recorded = current != null && (target == null || current <= target);
   const price = recorded ? current : target ?? retail;
@@ -39,7 +40,7 @@ function projectedPrice(entry: PurchaseQueueEntry, date: string): ProjectedPrice
   };
 }
 
-export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical, budget, limits = {}, includeOptional, entries, games }: CalendarInputs) {
+export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical, budget, limits = {}, includeOptional, ignoreTargets = false, entries, games }: CalendarInputs) {
   const upcoming = windows.filter(w => w.end >= today).sort((a, b) => a.start.localeCompare(b.start));
   const events = upcoming.filter((w, i) => !i || (w.start > today && w.start !== upcoming[i - 1].start)).slice(0, 5);
   const hoursBetween = (from: string, to: string) =>
@@ -101,7 +102,7 @@ export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical,
         if (carry + 1e-6 >= hoursBetween(date, next.start)) break;
         if ((release && release > date) || (entry.buyByDate && entry.buyByDate < date) ||
             purchased.some(p => p.id === entry.id || samePurchase(p, entry))) continue;
-        const projection = projectedPrice(entry, date);
+        const projection = projectedPrice(entry, date, ignoreTargets);
         if (!projection) continue;
         const cost = projection.price;
         if (budget != null && total + cost > budget + 1e-6) continue;
@@ -119,5 +120,7 @@ export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical,
     return { sale, next, required, opening, picks, spend, gap: gap < 1e-6 ? 0 : gap, carry };
   });
   const savings = rows.flatMap(row => row.picks).reduce((sum, pick) => sum + (pick.savings ?? 0), 0);
-  return { rows, total, savings, count: purchased.length, preSaleGap: Math.max(0, preSaleHours - ownedHours) };
+  const preSaleGap = Math.max(0, preSaleHours - ownedHours);
+  const uncoveredHours = rows.reduce((sum, row) => sum + row.gap, preSaleGap);
+  return { rows, total, savings, count: purchased.length, preSaleGap, uncoveredHours };
 }
