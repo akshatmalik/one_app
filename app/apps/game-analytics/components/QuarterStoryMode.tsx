@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { RecapControls } from './RecapControls';
 import { ShareButton } from './ShareButton';
 import { Game } from '../lib/types';
 import { QuarterInReviewData } from '../lib/calculations';
@@ -155,17 +155,18 @@ export function QuarterStoryMode({ data, allGames, onClose, quarterTitle, update
   ].filter(Boolean);
 
   totalScreensRef.current = screens.length;
-  const totalScreens = screens.length;
 
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
+      if (showAwardsHub || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement ||
+          (e.key === ' ' && e.target instanceof HTMLButtonElement)) return;
       if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); goToNext(); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); goToPrevious(); }
       else if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyPress);
     return () => window.removeEventListener('keydown', handleKeyPress);
-  }, [goToNext, goToPrevious, onClose]);
+  }, [goToNext, goToPrevious, onClose, showAwardsHub]);
 
   // Lock body scroll while modal is open
   useEffect(() => {
@@ -177,6 +178,7 @@ export function QuarterStoryMode({ data, allGames, onClose, quarterTitle, update
   const { dragProps, guardClick } = useStorySwipe(goToNext, goToPrevious);
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as Element).closest('button,label,input,select,a')) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (e.clientX - rect.left < rect.width * 0.3) goToPrevious();
     else goToNext();
@@ -195,36 +197,15 @@ export function QuarterStoryMode({ data, allGames, onClose, quarterTitle, update
       transition={{ duration: 0.15 }}
       className="fixed inset-0 z-[60] bg-[#0a0a0f] overflow-hidden"
     >
-      {/* Close */}
-      <button onClick={onClose} className="absolute top-4 right-4 z-50 p-2 rounded-full bg-white/10 hover:bg-white/20 transition-colors backdrop-blur-sm">
-        <X size={24} className="text-white" />
-      </button>
-
-      {/* Share current screen */}
-      <div className="absolute top-4 left-4 z-50">
-        <ShareButton targetRef={screenCaptureRef} filename={`quarter-recap-${currentScreen + 1}`} variant="compact" />
-      </div>
-
-      {/* Progress dots */}
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 px-4 max-w-[80%] overflow-x-auto">
-        {screens.map((_, i) => (
-          <button key={i} onClick={() => { setDirection(i > currentScreen ? 1 : -1); setCurrentScreen(i); }} className="group shrink-0">
-            <div className={`h-1 rounded-full transition-all duration-300 ${i === currentScreen ? 'bg-white w-6' : i < currentScreen ? 'bg-white/60 w-4' : 'bg-white/20 w-4'} group-hover:bg-white/80`} />
-          </button>
-        ))}
-      </div>
-
-      {/* Nav arrows */}
-      {currentScreen > 0 && (
-        <button onClick={goToPrevious} className="absolute left-4 top-1/2 -translate-y-1/2 z-50 p-3 rounded-full bg-white/10 hover:bg-white/20 transition-all backdrop-blur-sm flex items-center justify-center">
-          <ChevronLeft size={24} className="text-white" />
-        </button>
-      )}
-      {currentScreen < totalScreens - 1 && (
-        <button onClick={goToNext} className="absolute right-4 top-1/2 -translate-y-1/2 z-50 p-3 rounded-full bg-white/10 hover:bg-white/20 transition-all backdrop-blur-sm flex items-center justify-center">
-          <ChevronRight size={24} className="text-white" />
-        </button>
-      )}
+      <RecapControls
+        period={data.quarterLabel} screens={screens} current={currentScreen}
+        share={<ShareButton targetRef={screenCaptureRef} filename={`quarter-recap-${currentScreen + 1}`} variant="compact" />}
+        onJump={index => {
+          setDirection(index > currentScreen ? 1 : -1);
+          setCurrentScreen(index);
+        }}
+        onClose={onClose}
+      />
 
       {/* Screen container */}
       <div className="h-full w-full cursor-pointer" onClick={guardClick(handleClick)}>
@@ -239,21 +220,11 @@ export function QuarterStoryMode({ data, allGames, onClose, quarterTitle, update
             animate="center"
             exit="exit"
             transition={{ x: { type: 'spring', stiffness: 300, damping: 30 }, opacity: { duration: 0.2 } }}
-            className="h-full w-full flex items-center justify-center p-4 pt-14 pb-16 md:p-8 md:pt-16 overflow-y-auto"
+            className="h-full w-full flex [align-items:safe_center] justify-center px-4 md:px-8 pt-[calc(4.25rem+env(safe-area-inset-top))] pb-[calc(4.75rem+env(safe-area-inset-bottom))] overflow-y-auto"
           >
             {screens[currentScreen]}
           </motion.div>
         </AnimatePresence>
-      </div>
-
-      {currentScreen === 0 && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 2 }} className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 text-white/40 text-sm">
-          Tap to continue
-        </motion.div>
-      )}
-
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 text-white/30 text-xs">
-        {currentScreen + 1} / {totalScreens}
       </div>
 
       {showAwardsHub && updateGame && (
