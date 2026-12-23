@@ -527,6 +527,28 @@ export function LeaderboardTab({ gamesWithMetrics, userId, eloTierConfig }: Lead
     return [...eloRanked, ...unranked];
   }, [eloRanked, eligibleGames]);
 
+  const hall = useMemo(() => {
+    const rated = eligibleGames.filter(g => g.rating > 0).sort((a, b) => b.rating - a.rating);
+    const played = [...eligibleGames].sort((a, b) => b.totalHours - a.totalHours)[0];
+    const eligible = new Set(eligibleIds);
+    const ranked = eloRanked.filter(row => eligible.has(row.game.id));
+    const champion = ranked[0];
+    const needsRanking = eloRankedWithUnranked.filter(row => !row.ranking).map(row => row.game);
+    const heroes = [
+      { label: 'Highest rating', game: rated[0], score: rated[0] && `${rated[0].rating}/10` },
+      { label: 'Elo leader', game: champion?.game, score: champion && String(champion.ranking.eloScore) },
+      { label: 'Most played', game: played?.totalHours ? played : undefined, score: played && `${played.totalHours.toFixed(1)}h` },
+    ].filter(hero => hero.game);
+    const compared = ranked.filter(row => row.game.rating > 0);
+    const byRating = [...compared].sort((a, b) => b.game.rating - a.game.rating);
+    const differences = compared.map(({ game, ranking }) => ({
+      game, elo: ranking.eloScore,
+      ratingRank: byRating.findIndex(row => row.game.rating === game.rating) + 1,
+      eloRank: compared.findIndex(row => row.ranking.eloScore === ranking.eloScore) + 1,
+    })).sort((a, b) => Math.abs(b.ratingRank - b.eloRank) - Math.abs(a.ratingRank - a.eloRank));
+    return { heroes, needsRanking, differences };
+  }, [eligibleGames, eligibleIds, eloRanked, eloRankedWithUnranked]);
+
   // Handle battle pick — fully synchronous, zero Firebase latency
   function handlePick(winnerId: string, loserId: string) {
     if (!currentPair) return;
@@ -604,6 +626,52 @@ export function LeaderboardTab({ gamesWithMetrics, userId, eloTierConfig }: Lead
       {/* ── CLASSIC LEADERBOARD ─────────────────────────────────── */}
       {view === 'classic' && (
         <>
+          {!rankLoading && hall.heroes.length > 0 && (
+            <section className="min-w-0 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-semibold text-white">Hall of Fame</h2>
+                <span className="text-xs text-white/60">{currentPeriodLabel}</span>
+              </div>
+              <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1">
+                {hall.heroes.map(({ label, game, score }) => game && (
+                  <button key={label} className="relative isolate flex h-40 w-[72%] shrink-0 snap-start flex-col items-start justify-end overflow-hidden rounded-2xl bg-indigo-950 p-4 text-left sm:w-auto sm:flex-1"
+                    onClick={() => {
+                      if (label === 'Elo leader') setView('elo-rankings');
+                      else setSelectedCategory(label === 'Most played' ? 'hours' : 'rating');
+                    }}>
+                    {game.thumbnail && <img src={game.thumbnail} alt="" className="absolute inset-0 -z-20 size-full object-cover" />}
+                    <span className="absolute inset-0 -z-10 bg-gradient-to-t from-black via-black/60 to-transparent" />
+                    <span className="text-xs font-medium text-amber-200">{label}</span>
+                    <span className="text-2xl font-bold text-white">{score}</span>
+                    <span className="line-clamp-2 text-sm font-medium text-white">{game.name}</span>
+                  </button>
+                ))}
+              </div>
+              {hall.differences.length > 1 && (
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+                  <h3 className="text-sm font-semibold">Rating vs Elo</h3>
+                  <p className="mb-2 text-xs text-white/55">Largest rank differences among games with both scores.</p>
+                  {hall.differences.slice(0, 3).map(({ game, elo, ratingRank, eloRank }) => (
+                    <div key={game.id} className="flex items-center gap-2 py-1 text-xs">
+                      <span className="min-w-0 flex-1 truncate">{game.name}</span>
+                      <span className="text-amber-200">#{ratingRank} · {game.rating}/10</span>
+                      <span className="text-indigo-200">#{eloRank} · {elo} Elo</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {hall.needsRanking.length > 0 && eligibleGames.length > 1 && (
+                <button onClick={() => { setView('battle'); setTierPhase('assign'); }}
+                  className="flex w-full items-center gap-3 rounded-xl border border-purple-400/20 bg-purple-400/10 p-3 text-left">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium">{hall.needsRanking.length} awaiting an Elo ranking</span>
+                    <span className="block truncate text-xs text-white/60">{hall.needsRanking.slice(0, 3).map(game => game.name).join(' · ')}</span>
+                  </span>
+                  <span className="text-xs text-purple-200">Rank games →</span>
+                </button>
+              )}
+            </section>
+          )}
           {/* Category selector */}
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
             {CATEGORIES.map(cat => {

@@ -29,7 +29,13 @@ export function QueuePreview({ timeline, allGames, releases, today, settings, on
   const [target, setTarget] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState<'ai' | 'apply' | null>(null);
+  const [locked, setLocked] = useState<string[]>([]);
   const order = draft ?? ids;
+  function preserveLocks(next: string[]) {
+    const unlocked = next.filter(id => !locked.includes(id));
+    let index = 0;
+    return order.map(id => locked.includes(id) ? id : unlocked[index++]);
+  }
   const changed = order.some((id, i) => id !== ids[i]);
   const hours = Number(pace ?? settings.weeklyHours);
   const valid = hours >= 0.1 && hours <= 168;
@@ -59,10 +65,10 @@ export function QueuePreview({ timeline, allGames, releases, today, settings, on
     try {
       const plan = await suggestOrder(timeline, hours, daysBetween(today, deadline));
       if (!plan) throw new Error('Invalid plan');
-      setDraft(plan.order);
-      setMessage(plan.reason);
+      setDraft(preserveLocks(plan.order));
+      setMessage(locked.length ? 'Applied AI suggestions to unlocked positions in this preview.' : plan.reason);
     } catch {
-      setDraft(shortestFirst(timeline));
+      setDraft(preserveLocks(shortestFirst(timeline)));
       setMessage('AI couldn’t suggest a valid order. Previewing shortest first instead.');
     } finally {
       setBusy(null);
@@ -83,10 +89,10 @@ export function QueuePreview({ timeline, allGames, releases, today, settings, on
   }
 
   return (
-    <fieldset disabled={!!busy} className="min-w-0 rounded-2xl border border-purple-400/20 bg-gradient-to-br from-purple-500/10 to-cyan-500/[0.03] p-3 sm:p-5 space-y-4 text-white/85">
+    <fieldset id="queue-preview" disabled={!!busy} className="scroll-mt-24 min-w-0 rounded-2xl border border-purple-400/20 bg-gradient-to-br from-purple-500/10 to-cyan-500/[0.03] p-3 sm:p-5 space-y-4 text-white/85">
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-semibold text-white">Compare plans</h3>
-        <button className={button} onClick={() => { changeOrder(null); setPace(null); setTarget(null); }}>
+        <button className={button} onClick={() => { changeOrder(null); setPace(null); setTarget(null); setLocked([]); }}>
           <RotateCcw size={13} /> Reset
         </button>
       </div>
@@ -115,7 +121,7 @@ export function QueuePreview({ timeline, allGames, releases, today, settings, on
         <div className="flex flex-wrap gap-2">
           <button className={button} onClick={() => changeOrder(null)}>Current order</button>
           <button className={button} onClick={() => changeOrder(shortestFirst(timeline))}>Shortest first</button>
-          <button className={clsx(button, 'text-purple-200')} disabled={!valid} onClick={suggest}>
+          <button className={clsx(button, 'text-purple-200')} disabled={!valid || ids.length - locked.length < 2} onClick={suggest}>
             {busy === 'ai' ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
             {busy === 'ai' ? 'Planning…' : 'Suggest with AI'}
           </button>
@@ -141,6 +147,11 @@ export function QueuePreview({ timeline, allGames, releases, today, settings, on
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium text-white break-words">{game.name}</p>
               <p className="text-white/60">{isEstimatedLength && '~'}{Number(remainingHours.toFixed(1))}h left</p>
+              {ids.length > 1 && <label className="inline-flex items-center gap-1 py-1 text-purple-200">
+                <input type="checkbox" aria-label={`Lock ${game.name} for AI`} checked={locked.includes(game.id)}
+                  onChange={e => setLocked(e.target.checked ? [...locked, game.id] : locked.filter(id => id !== game.id))} />
+                Lock for AI
+              </label>}
             </div>
             <div className="text-right">
               {shift !== 0 && <p className="text-white/50">Was {date(originalEnd)}</p>}
