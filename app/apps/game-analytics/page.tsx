@@ -23,6 +23,8 @@ import { GameForm } from './components/GameForm';
 import { PlayLogModal } from './components/PlayLogModal';
 import { TimelineView } from './components/TimelineView';
 import { StatsView } from './components/StatsView';
+import { LibraryShelves, useLibraryShelves } from './components/LibraryShelves';
+import { ContinuePlaying } from './components/ContinuePlaying';
 import { AIChatTab } from './components/AIChatTab';
 import { AgentExecutors } from './lib/ai-actions';
 import { UpNextTab } from './components/UpNextTab';
@@ -98,7 +100,7 @@ import { useMissedPlaytimeCheckIn } from './hooks/useMissedPlaytimeCheckIn';
 import { CatchUpSessionInput, MissedDaySubmission, MissedPlaytimeCheckInModal } from './components/MissedPlaytimeCheckInModal';
 import clsx from 'clsx';
 
-type ViewMode = 'all' | 'owned' | 'wishlist' | 'ps-plus';
+type ViewMode = 'all' | 'owned' | 'wishlist' | 'ps-plus' | 'short' | 'unplayed' | 'paused' | 'forgotten';
 type CardViewMode = 'poster' | 'compact';
 
 function getValueColor(rating: string): string {
@@ -372,8 +374,8 @@ function GamingWorkspace() {
   // Week recap data for header strip
   const weekRecap = useMemo(() => {
     if (games.length === 0) return null;
-    return getWeekRecapData(games);
-  }, [games]);
+    return getWeekRecapData(games,parseLocalDate(today));
+  }, [games,today]);
 
   // Smart nudges for the title subtitle
   const smartNudges = useMemo(() => getSmartNudges(games), [games]);
@@ -419,6 +421,8 @@ function GamingWorkspace() {
       .filter(([key]) => key.startsWith(String(year)))
       .reduce((sum, [, val]) => sum + val, 0);
   }, [games, today]);
+
+  const shelves = useLibraryShelves(user?.uid ?? 'local-user', gamesWithMetrics, today);
 
   const coachPlanning = useMemo<CoachPlanning>(() => ({
     view: tabMode, today, focus: games.find(game => game.id === coach?.gameId),
@@ -840,7 +844,7 @@ function GamingWorkspace() {
     } catch { /* non-critical */ }
   }, [user?.uid, allTimeRankings]);
 
-  // Executors the AI Coach uses to perform confirmed actions. All route through
+  // Executors the Assistant uses to perform confirmed actions. All route through
   // the existing hooks so per-user storage rules and optimistic UI still apply.
   const aiExecutors: AgentExecutors = useMemo(() => ({
     addGame,
@@ -867,9 +871,15 @@ function GamingWorkspace() {
 
   if (loading) return <LoadingGaming />;
 
-  const filteredGames = gamesWithMetrics
+  const continuePlaying = <ContinuePlaying games={gamesWithMetrics} today={today} {...tonightProps}
+    onFinish={handleComplete} onLog={handleOpenPlayLog} />;
+  const filteredGames = shelves.games
     .filter(g => matchesRating(g, ratingFilter))
     .filter(g => {
+      if (viewMode === 'unplayed') return g.status === 'Not Started' && !g.totalHours;
+      if (viewMode === 'paused') return g.status === 'Pick Up Later';
+      if (viewMode === 'short') return !!g.expectedHours && g.expectedHours > g.totalHours && g.expectedHours - g.totalHours <= 5 && ['In Progress','Pick Up Later','Not Started'].includes(g.status);
+      if (viewMode === 'forgotten') return g.status === 'In Progress' && !!g.playLogs?.length && g.playLogs.every(log => Date.parse(today) - Date.parse(log.date) >= 30 * 86400000);
       if (viewMode === 'owned') return g.status !== 'Wishlist';
       if (viewMode === 'wishlist') return g.status === 'Wishlist';
       if (viewMode === 'ps-plus') return g.acquiredFree && g.subscriptionSource === 'PS Plus';
@@ -933,7 +943,7 @@ function GamingWorkspace() {
     { id: 'nav-games', label: 'Library', keywords: 'games', subtitle: 'Your full library', group: 'Navigate', icon: <List size={15} />, onRun: () => setTabMode('games') },
     { id: 'nav-timeline', label: 'Timeline', subtitle: 'Monthly history of events', group: 'Navigate', icon: <Calendar size={15} />, onRun: () => setTabMode('timeline') },
     { id: 'nav-stats', label: 'Stats', subtitle: 'Charts, trophies, breakdowns', group: 'Navigate', icon: <BarChart3 size={15} />, onRun: () => setTabMode('stats') },
-    { id: 'nav-ai-coach', label: 'AI Coach', subtitle: 'Chat about your gaming habits', group: 'Navigate', icon: <MessageCircle size={15} />, onRun: () => setCoach({}) },
+    { id: 'nav-ai-coach', label: 'Assistant', subtitle: 'Ask about your games or update your library', group: 'Navigate', icon: <MessageCircle size={15} />, onRun: () => setCoach({}) },
     { id: 'nav-up-next', label: 'Up Next', subtitle: 'Plan your week and play order', group: 'Navigate', icon: <ListOrdered size={15} />, onRun: () => setTabMode('up-next') },
     { id: 'nav-discover', label: 'Discover', subtitle: 'Recommendations & PS Plus', group: 'Navigate', icon: <Compass size={15} />, onRun: () => setTabMode('discover') },
     { id: 'nav-release-radar', label: 'Release Radar', subtitle: 'Upcoming games, dates, and AI picks', group: 'Navigate', icon: <Radar size={15} />, onRun: () => setTabMode('release-radar') },
@@ -982,10 +992,10 @@ function GamingWorkspace() {
       {rewind && <GameRewind key={user?.uid ?? 'local-user'} games={games} startSample={rewind === 'sample'}
         onClose={() => setRewind(false)} />}
       {/* Header */}
-      <div className="px-3 pt-5 pb-4 sm:px-6 border-b border-white/5">
+      <div className="px-3 py-3 sm:px-6 border-b border-white/5">
         <div className="max-w-6xl mx-auto">
           {/* Title Row — Dynamic */}
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
               <h1 className="flex flex-wrap items-center gap-2 text-xl sm:text-2xl font-bold text-white tracking-tight">
                 Gaming
@@ -1037,7 +1047,7 @@ function GamingWorkspace() {
                 onClick={() => setCoach({})}
                 className="flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-violet-400/20 bg-violet-400/10 px-3 py-2 text-sm font-medium text-violet-200 hover:bg-violet-400/20"
               >
-                <Sparkles size={15} /> AI Coach
+                <Sparkles size={15} /> Assistant
               </button>
               <ErrorLogButton onClick={() => setShowErrorLog(true)} />
               <button
@@ -1066,6 +1076,318 @@ function GamingWorkspace() {
           </div>
 
           <GamingNavigation view={tabMode} onSelect={setTabMode} hasNewDrop={psPlusNewDrop} />
+
+        </div>
+      </div>
+
+      {/* Error display */}
+      {error && (
+        <div className="px-6 py-3">
+          <div className="max-w-6xl mx-auto">
+            <div className="bg-red-500/10 border border-red-500/20 rounded-lg px-4 py-2 text-sm text-red-400">
+              {error.message}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex-1 px-3 py-4 sm:px-6">
+        <div className="max-w-6xl mx-auto">
+          {tabMode === 'games' && !shelves.active && !searchQuery && viewMode === 'all' && ratingFilter === 'all' && <div className="mb-3">{continuePlaying}</div>}
+          {tabMode === 'games' && <LibraryShelves shelves={shelves} onApply={() => {setViewMode('all'); setSearchQuery(''); setRatingFilter('all');}}/>}
+          {/* Today dashboard — daily-engagement widgets live here now instead of cluttering every tab */}
+          {tabMode === 'today' && (
+            <div className="mb-4">
+              <TodayDashboard
+                continuePlaying={continuePlaying}
+                games={games}
+                userId={user?.uid ?? 'local-user'}
+                replayCandidate={topReplayCandidate}
+                wishlistNextAffordable={wishlistNextAffordable}
+                alerts={alerts}
+                onAlertAction={handleAlertAction}
+                tonight={<TonightCard {...tonightProps} onMinutesChange={setTonightMinutes} onChange={() => setShowPlayTonight(true)} />}
+                overview={overview && <TodayPlan
+                  key={JSON.stringify([overview.today, overview.tonight, overview.weeklyHours, overview.activity, overview.queue, overview.week, overview.nextRelease])}
+                  snapshot={overview} onSelect={setTabMode}
+                />}
+                onAddGame={() => setIsFormOpen(true)}
+                dueCapsules={timeCapsules.due}
+                onOpenTimeCapsule={() => setShowTimeCapsule(true)}
+                onOpenReplayRadar={() => setShowReplayRadar(true)}
+                onOpenQueue={() => setTabMode('up-next')}
+              />
+            </div>
+          )}
+
+          {/* New month's PS Plus games nudge */}
+          {(tabMode === 'today' || tabMode === 'discover') && <SubscriptionSyncBanner
+            userId={user?.uid ?? null}
+            recheckKey={tabMode}
+            onOpen={() => { setTabMode('discover'); setDiscoverFocusSignal(s => s + 1); }}
+          />}
+
+          <div className={tabMode === 'games' ? 'mb-6 space-y-4' : undefined}>
+            {/* View Mode Filter & Sort (only for games tab) */}
+            {tabMode === 'games' && (
+              <div className="flex flex-col gap-3">
+                {/* Search bar */}
+                {games.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="relative">
+                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={e => setSearchQuery(e.target.value)}
+                        placeholder="Search games, genres, platforms…"
+                        className="w-full pl-8 pr-8 py-2 bg-white/[0.03] border border-white/10 text-white text-sm rounded-lg placeholder:text-white/25 focus:outline-none focus:border-purple-500/40 focus:bg-white/[0.05] transition-all"
+                      />
+                      {searchQuery && (
+                        <button
+                          onClick={() => setSearchQuery('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/30 hover:text-white/60 transition-colors"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
+                    {searchQuery.trim() && (
+                      <p className="text-[11px] text-white/30 px-1">
+                        {filteredGames.length === 0
+                          ? 'No matches'
+                          : `${filteredGames.length} of ${gamesWithMetrics.filter(g => viewMode === 'owned' ? g.status !== 'Wishlist' : viewMode === 'wishlist' ? g.status === 'Wishlist' : viewMode === 'ps-plus' ? (g.acquiredFree && g.subscriptionSource === 'PS Plus') : true).length} game${filteredGames.length !== 1 ? 's' : ''}`
+                        }
+                      </p>
+                    )}
+                  </div>
+                )}
+              <div className="flex flex-col gap-2">
+                <div className="flex max-w-full items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg bg-white/[0.02] p-1">
+                  {([
+                    { id: 'all' as ViewMode, label: 'All' },
+                    { id: 'owned' as ViewMode, label: 'Owned' },
+                    { id: 'wishlist' as ViewMode, label: 'Wishlist' },
+                    { id: 'short' as ViewMode, label: '≤ 5h left' },
+                    { id: 'unplayed' as ViewMode, label: 'Unplayed' },
+                    { id: 'forgotten' as ViewMode, label: 'Away 30d+' },
+                    { id: 'paused' as ViewMode, label: 'Paused' },
+                    ...(games.some(g => g.acquiredFree && g.subscriptionSource === 'PS Plus') ? [{ id: 'ps-plus' as ViewMode, label: 'PS Plus' }] : []),
+                  ]).map(({ id, label }) => (
+                    <button
+                      key={id}
+                      onClick={() => setViewMode(id)}
+                      className={clsx(
+                        'px-3 py-1 rounded-md text-xs font-medium transition-all',
+                        viewMode === id
+                          ? 'bg-white/10 text-white'
+                          : 'text-white/40 hover:text-white/60'
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <details className="min-w-0">
+                  <summary className="cursor-pointer py-1 text-xs text-violet-200">View · Sort, ratings &amp; card style</summary>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs text-white/40">Sort by:</span>
+                  <select
+                    value={sortBy}
+                    onChange={e => setSortBy(e.target.value as typeof sortBy)}
+                    className="px-3 py-1 bg-white/[0.02] border border-white/10 text-white text-xs rounded-lg focus:outline-none focus:border-purple-500/50 cursor-pointer"
+                  >
+                    <option value="recentlyPlayed">Recently Played</option>
+                    <option value="dateAdded">Date Added</option>
+                    <option value="name">Name</option>
+                    <option value="price">Price (High to Low)</option>
+                    <option value="hours">Hours (High to Low)</option>
+                    <option value="rating">Rating (High to Low)</option>
+                    <option value="costPerHour">Value (Best First)</option>
+                  </select>
+                  <select aria-label="Filter by rating" value={ratingFilter}
+                    onChange={e => setRatingFilter(e.target.value as RatingFilter)}
+                    className="rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 text-xs text-white">
+                    <option value="all">All ratings</option>
+                    <option value="rated">Rated</option>
+                    <option value="unrated">Unrated</option>
+                    <option value="review">Needs rating review</option>
+                  </select>
+                  {ratingFilter === 'review' && filteredGames.length > 0 ? (
+                    <button className="text-xs text-amber-300" onClick={() => setRatingSession({ mode: 'review', games: filteredGames })}>
+                      Review {filteredGames.length} selected
+                    </button>
+                  ) : ratings.pending.length > 0 && (
+                    <button className="text-xs text-amber-300" onClick={() => setRatingSession({ mode: 'pending', games: ratings.pending })}>
+                      Rate games ({ratings.pending.length})
+                    </button>
+                  )}
+                  {/* Card view toggle */}
+                  <button
+                    onClick={toggleCardViewMode}
+                    className="px-2 py-1 bg-white/[0.02] border border-white/10 text-white/40 text-[10px] rounded-lg"
+                    title={cardViewMode === 'poster' ? 'Switch to compact' : 'Switch to poster'}
+                  >
+                    {cardViewMode === 'poster' ? 'Compact' : 'Poster'}
+                  </button>
+                  {/* Group toggle */}
+                  <button
+                    onClick={toggleGroupBySection}
+                    className={clsx(
+                      'px-2 py-1 border text-[10px] rounded-lg',
+                      groupBySection ? 'bg-purple-500/10 border-purple-500/20 text-purple-400' : 'bg-white/[0.02] border-white/10 text-white/40'
+                    )}
+                  >
+                    Sections
+                  </button>
+                  {/* ELO tier config */}
+                  <div className="relative">
+                    <button
+                      onClick={() => setShowTierConfig(!showTierConfig)}
+                      className={clsx(
+                        'px-2 py-1 border text-[10px] rounded-lg',
+                        showTierConfig ? 'bg-yellow-500/10 border-yellow-500/20 text-yellow-400' : 'bg-white/[0.02] border-white/10 text-white/40'
+                      )}
+                      title="ELO tier slot config"
+                    >
+                      ⚙ Tiers
+                    </button>
+                    {showTierConfig && (
+                      <div className="fixed inset-0 z-40" onClick={() => setShowTierConfig(false)} />
+                    )}
+                    {showTierConfig && (
+                      <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1 z-50 bg-[#13131a] border border-white/10 rounded-lg p-3 shadow-xl w-48">
+                        <p className="text-[10px] text-white/40 font-bold uppercase tracking-wider mb-2">Games per tier</p>
+                        {TIER_ORDER.map(tier => {
+                          const c = TIER_BADGE[tier];
+                          return (
+                            <div key={tier} className="flex items-center gap-2 mb-1.5">
+                              <span className="text-xs font-bold w-5 text-center" style={{ color: c.color }}>{tier}</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={99}
+                                value={eloTierConfig[tier]}
+                                onChange={e => updateEloTierConfig(tier, parseInt(e.target.value) || 0)}
+                                className="w-12 px-1.5 py-1 bg-white/5 border border-white/10 rounded text-white text-xs text-center focus:outline-none focus:border-white/30"
+                              />
+                              <span className="text-[9px] text-white/20">{eloTierConfig[tier] === 1 ? 'slot' : 'slots'}</span>
+                            </div>
+                          );
+                        })}
+                        <button
+                          onClick={() => {
+                            setEloTierConfig(DEFAULT_ELO_TIER_CONFIG);
+                            saveEloTierConfig(user?.uid || 'local-user', DEFAULT_ELO_TIER_CONFIG);
+                          }}
+                          className="mt-2 text-[9px] text-white/30 hover:text-white/50 transition-colors"
+                        >
+                          Reset to defaults
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                </details>
+              </div>
+            </div>
+            )}
+          </div>
+
+          {/* Tab Content */}
+          {tabMode === 'games' && (
+            <>
+              {games.length === 0 ? (
+                <div className="text-center py-16">
+                  <Gamepad2 size={48} className="mx-auto mb-4 text-white/10" />
+                  <p className="text-white/30 text-sm">No games in your library</p>
+                  <p className="text-white/20 text-xs mt-1">Add a game or load sample data to get started</p>
+                </div>
+              ) : filteredGames.length === 0 ? (
+                <div className="text-center py-16">
+                  {searchQuery.trim() ? (
+                    <>
+                      <Search size={32} className="mx-auto mb-3 text-white/10" />
+                      <p className="text-white/30 text-sm">No games match &ldquo;{searchQuery}&rdquo;</p>
+                      <button onClick={() => setSearchQuery('')} className="mt-2 text-xs text-purple-400/70 hover:text-purple-400 transition-colors">
+                        Clear search
+                      </button>
+                    </>
+                  ) : (
+                    <p className="text-white/30 text-sm">No games in this category</p>
+                  )}
+                </div>
+              ) : (
+                <GameCardList
+                  games={filteredGames}
+                  allGames={games}
+                  cardViewMode={cardViewMode}
+                  groupBySection={groupBySection}
+                  onCardClick={(game) => setDetailGame(game)}
+                  onLogTime={(game, date) => handleOpenPlayLog(game, date)}
+                  onComplete={handleComplete}
+                  onQuickLog={(game, hours, date) => handleQuickLog(game, hours, date ? { date } : undefined)}
+                  onToggleQueue={async (game) => {
+                    try {
+                      if (isInQueue(game.id)) {
+                        await removeFromQueue(game.id);
+                        showToast('Removed from queue', 'success');
+                      } else {
+                        await addToQueue(game.id);
+                        showToast('Added to queue', 'success');
+                      }
+                    } catch (err) {
+                      showToast('Failed to update queue', 'error');
+                    }
+                  }}
+                  onToggleSpecial={async (game) => {
+                    try {
+                      await updateGame(game.id, { isSpecial: !game.isSpecial });
+                      showToast(game.isSpecial ? 'Removed special tag' : 'Marked as special', 'success');
+                    } catch (err) {
+                      showToast('Failed to update', 'error');
+                    }
+                  }}
+                  onDelete={(game) => handleDelete(game.id, game.name)}
+                  onStartGame={async (game) => {
+                    const today = new Date().toISOString().split('T')[0];
+                    await updateGame(game.id, { status: 'In Progress', startDate: game.startDate || today });
+                    showUndo({
+                      message: `"${game.name}" set to In Progress`,
+                      onUndo: async () => { await updateGame(game.id, { status: game.status }); },
+                    });
+                  }}
+                  isInQueue={isInQueue}
+                  sortBy={sortBy}
+                  gameColors={gameColors}
+                  gameQuips={gameQuips}
+                  eloByGameId={eloByGameId}
+                  tierAssignments={allTimeTiers}
+                  eloTierRanks={eloTierRanks}
+                />
+              )}
+            </>
+          )}
+
+          {tabMode === 'games' && (
+            <RatingReminder userId={user?.uid ?? 'local-user'} summary={ratings}
+              onOpen={games => setRatingSession({ mode: 'pending', games })} />
+          )}
+
+          {/* Gentle nudge to review finished games — leads into the review chat */}
+          {tabMode === 'games' && games.length > 0 && (
+            <ReviewNudgeBanner
+              games={games}
+              onReview={(game) => {
+                const gwm = gamesWithMetrics.find(g => g.id === game.id);
+                if (gwm) {
+                  setReviewChatGame(gwm);
+                  setTabMode('games');
+                }
+              }}
+            />
+          )}
 
           {tabMode === 'games' && games.length > 0 && weekRecap && (
             <div className="mt-4">
@@ -1132,7 +1454,7 @@ function GamingWorkspace() {
                         <div className="text-sm font-medium text-white/80" style={{ color: weekRecap.pulse.color }}>
                           {weekRecap.pulse.level}
                         </div>
-                        <div className="text-[10px] text-white/30">{weekRecap.pulse.daysActive}d active this week</div>
+                        <div className="text-[10px] text-white/30">{weekRecap.pulse.daysActive}d active in 7 days</div>
                       </div>
                     </div>
 
@@ -1372,310 +1694,8 @@ function GamingWorkspace() {
             )}
           </div>
           )}
-        </div>
-      </div>
-
-      {/* Error display */}
-      {error && (
-        <div className="px-6 py-3">
-          <div className="max-w-6xl mx-auto">
-            <div className="bg-red-500/10 border border-red-500/20 rounded-lg px-4 py-2 text-sm text-red-400">
-              {error.message}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Main Content */}
-      <div className="flex-1 px-3 py-4 sm:px-6">
-        <div className="max-w-6xl mx-auto">
-          {tabMode === 'games' && (
-            <RatingReminder userId={user?.uid ?? 'local-user'} summary={ratings}
-              onOpen={games => setRatingSession({ mode: 'pending', games })} />
-          )}
-
-          {/* Today dashboard — daily-engagement widgets live here now instead of cluttering every tab */}
-          {tabMode === 'today' && (
-            <div className="mb-4">
-              <TodayDashboard
-                games={games}
-                userId={user?.uid ?? 'local-user'}
-                replayCandidate={topReplayCandidate}
-                wishlistNextAffordable={wishlistNextAffordable}
-                alerts={alerts}
-                onAlertAction={handleAlertAction}
-                tonight={<TonightCard {...tonightProps} onChange={() => setShowPlayTonight(true)} />}
-                overview={overview && <TodayPlan
-                  key={JSON.stringify([overview.today, overview.tonight, overview.weeklyHours, overview.activity, overview.queue, overview.week, overview.nextRelease])}
-                  snapshot={overview} onSelect={setTabMode}
-                />}
-                onAddGame={() => setIsFormOpen(true)}
-                dueCapsules={timeCapsules.due}
-                onOpenTimeCapsule={() => setShowTimeCapsule(true)}
-                onOpenReplayRadar={() => setShowReplayRadar(true)}
-                onOpenQueue={() => setTabMode('up-next')}
-              />
-            </div>
-          )}
-
-          {/* New month's PS Plus games nudge */}
-          {(tabMode === 'today' || tabMode === 'discover') && <SubscriptionSyncBanner
-            userId={user?.uid ?? null}
-            recheckKey={tabMode}
-            onOpen={() => { setTabMode('discover'); setDiscoverFocusSignal(s => s + 1); }}
-          />}
-
-          {/* Gentle nudge to review finished games — leads into the review chat */}
-          {tabMode === 'games' && games.length > 0 && (
-            <ReviewNudgeBanner
-              games={games}
-              onReview={(game) => {
-                const gwm = gamesWithMetrics.find(g => g.id === game.id);
-                if (gwm) {
-                  setReviewChatGame(gwm);
-                  setTabMode('games');
-                }
-              }}
-            />
-          )}
-
-          <div className={tabMode === 'games' ? 'mb-6 space-y-4' : undefined}>
-            {/* View Mode Filter & Sort (only for games tab) */}
-            {tabMode === 'games' && (
-              <div className="flex flex-col gap-3">
-                {/* Search bar */}
-                {games.length > 0 && (
-                  <div className="space-y-1">
-                    <div className="relative">
-                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30 pointer-events-none" />
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={e => setSearchQuery(e.target.value)}
-                        placeholder="Search games, genres, platforms…"
-                        className="w-full pl-8 pr-8 py-2 bg-white/[0.03] border border-white/10 text-white text-sm rounded-lg placeholder:text-white/25 focus:outline-none focus:border-purple-500/40 focus:bg-white/[0.05] transition-all"
-                      />
-                      {searchQuery && (
-                        <button
-                          onClick={() => setSearchQuery('')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/30 hover:text-white/60 transition-colors"
-                        >
-                          <X size={14} />
-                        </button>
-                      )}
-                    </div>
-                    {searchQuery.trim() && (
-                      <p className="text-[11px] text-white/30 px-1">
-                        {filteredGames.length === 0
-                          ? 'No matches'
-                          : `${filteredGames.length} of ${gamesWithMetrics.filter(g => viewMode === 'owned' ? g.status !== 'Wishlist' : viewMode === 'wishlist' ? g.status === 'Wishlist' : viewMode === 'ps-plus' ? (g.acquiredFree && g.subscriptionSource === 'PS Plus') : true).length} game${filteredGames.length !== 1 ? 's' : ''}`
-                        }
-                      </p>
-                    )}
-                  </div>
-                )}
-              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-                <div className="flex items-center gap-1 bg-white/[0.02] rounded-lg p-1">
-                  {([
-                    { id: 'all' as ViewMode, label: 'All' },
-                    { id: 'owned' as ViewMode, label: 'Owned' },
-                    { id: 'wishlist' as ViewMode, label: 'Wishlist' },
-                    ...(games.some(g => g.acquiredFree && g.subscriptionSource === 'PS Plus') ? [{ id: 'ps-plus' as ViewMode, label: 'PS Plus' }] : []),
-                  ]).map(({ id, label }) => (
-                    <button
-                      key={id}
-                      onClick={() => setViewMode(id)}
-                      className={clsx(
-                        'px-3 py-1 rounded-md text-xs font-medium transition-all',
-                        viewMode === id
-                          ? 'bg-white/10 text-white'
-                          : 'text-white/40 hover:text-white/60'
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs text-white/40">Sort by:</span>
-                  <select
-                    value={sortBy}
-                    onChange={e => setSortBy(e.target.value as typeof sortBy)}
-                    className="px-3 py-1 bg-white/[0.02] border border-white/10 text-white text-xs rounded-lg focus:outline-none focus:border-purple-500/50 cursor-pointer"
-                  >
-                    <option value="recentlyPlayed">Recently Played</option>
-                    <option value="dateAdded">Date Added</option>
-                    <option value="name">Name</option>
-                    <option value="price">Price (High to Low)</option>
-                    <option value="hours">Hours (High to Low)</option>
-                    <option value="rating">Rating (High to Low)</option>
-                    <option value="costPerHour">Value (Best First)</option>
-                  </select>
-                  <select aria-label="Filter by rating" value={ratingFilter}
-                    onChange={e => setRatingFilter(e.target.value as RatingFilter)}
-                    className="rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 text-xs text-white">
-                    <option value="all">All ratings</option>
-                    <option value="rated">Rated</option>
-                    <option value="unrated">Unrated</option>
-                    <option value="review">Needs rating review</option>
-                  </select>
-                  {ratingFilter === 'review' && filteredGames.length > 0 ? (
-                    <button className="text-xs text-amber-300" onClick={() => setRatingSession({ mode: 'review', games: filteredGames })}>
-                      Review {filteredGames.length} selected
-                    </button>
-                  ) : ratings.pending.length > 0 && (
-                    <button className="text-xs text-amber-300" onClick={() => setRatingSession({ mode: 'pending', games: ratings.pending })}>
-                      Rate games ({ratings.pending.length})
-                    </button>
-                  )}
-                  {/* Card view toggle */}
-                  <button
-                    onClick={toggleCardViewMode}
-                    className="px-2 py-1 bg-white/[0.02] border border-white/10 text-white/40 text-[10px] rounded-lg"
-                    title={cardViewMode === 'poster' ? 'Switch to compact' : 'Switch to poster'}
-                  >
-                    {cardViewMode === 'poster' ? 'Compact' : 'Poster'}
-                  </button>
-                  {/* Group toggle */}
-                  <button
-                    onClick={toggleGroupBySection}
-                    className={clsx(
-                      'px-2 py-1 border text-[10px] rounded-lg',
-                      groupBySection ? 'bg-purple-500/10 border-purple-500/20 text-purple-400' : 'bg-white/[0.02] border-white/10 text-white/40'
-                    )}
-                  >
-                    Sections
-                  </button>
-                  {/* ELO tier config */}
-                  <div className="relative">
-                    <button
-                      onClick={() => setShowTierConfig(!showTierConfig)}
-                      className={clsx(
-                        'px-2 py-1 border text-[10px] rounded-lg',
-                        showTierConfig ? 'bg-yellow-500/10 border-yellow-500/20 text-yellow-400' : 'bg-white/[0.02] border-white/10 text-white/40'
-                      )}
-                      title="ELO tier slot config"
-                    >
-                      ⚙ Tiers
-                    </button>
-                    {showTierConfig && (
-                      <div className="fixed inset-0 z-40" onClick={() => setShowTierConfig(false)} />
-                    )}
-                    {showTierConfig && (
-                      <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1 z-50 bg-[#13131a] border border-white/10 rounded-lg p-3 shadow-xl w-48">
-                        <p className="text-[10px] text-white/40 font-bold uppercase tracking-wider mb-2">Games per tier</p>
-                        {TIER_ORDER.map(tier => {
-                          const c = TIER_BADGE[tier];
-                          return (
-                            <div key={tier} className="flex items-center gap-2 mb-1.5">
-                              <span className="text-xs font-bold w-5 text-center" style={{ color: c.color }}>{tier}</span>
-                              <input
-                                type="number"
-                                min={0}
-                                max={99}
-                                value={eloTierConfig[tier]}
-                                onChange={e => updateEloTierConfig(tier, parseInt(e.target.value) || 0)}
-                                className="w-12 px-1.5 py-1 bg-white/5 border border-white/10 rounded text-white text-xs text-center focus:outline-none focus:border-white/30"
-                              />
-                              <span className="text-[9px] text-white/20">{eloTierConfig[tier] === 1 ? 'slot' : 'slots'}</span>
-                            </div>
-                          );
-                        })}
-                        <button
-                          onClick={() => {
-                            setEloTierConfig(DEFAULT_ELO_TIER_CONFIG);
-                            saveEloTierConfig(user?.uid || 'local-user', DEFAULT_ELO_TIER_CONFIG);
-                          }}
-                          className="mt-2 text-[9px] text-white/30 hover:text-white/50 transition-colors"
-                        >
-                          Reset to defaults
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-            )}
-          </div>
-
-          {/* Tab Content */}
-          {tabMode === 'games' && (
-            <>
-              {games.length === 0 ? (
-                <div className="text-center py-16">
-                  <Gamepad2 size={48} className="mx-auto mb-4 text-white/10" />
-                  <p className="text-white/30 text-sm">No games in your library</p>
-                  <p className="text-white/20 text-xs mt-1">Add a game or load sample data to get started</p>
-                </div>
-              ) : filteredGames.length === 0 ? (
-                <div className="text-center py-16">
-                  {searchQuery.trim() ? (
-                    <>
-                      <Search size={32} className="mx-auto mb-3 text-white/10" />
-                      <p className="text-white/30 text-sm">No games match &ldquo;{searchQuery}&rdquo;</p>
-                      <button onClick={() => setSearchQuery('')} className="mt-2 text-xs text-purple-400/70 hover:text-purple-400 transition-colors">
-                        Clear search
-                      </button>
-                    </>
-                  ) : (
-                    <p className="text-white/30 text-sm">No games in this category</p>
-                  )}
-                </div>
-              ) : (
-                <GameCardList
-                  games={filteredGames}
-                  allGames={games}
-                  cardViewMode={cardViewMode}
-                  groupBySection={groupBySection}
-                  onCardClick={(game) => setDetailGame(game)}
-                  onLogTime={(game, date) => handleOpenPlayLog(game, date)}
-                  onComplete={handleComplete}
-                  onQuickLog={(game, hours, date) => handleQuickLog(game, hours, date ? { date } : undefined)}
-                  onToggleQueue={async (game) => {
-                    try {
-                      if (isInQueue(game.id)) {
-                        await removeFromQueue(game.id);
-                        showToast('Removed from queue', 'success');
-                      } else {
-                        await addToQueue(game.id);
-                        showToast('Added to queue', 'success');
-                      }
-                    } catch (err) {
-                      showToast('Failed to update queue', 'error');
-                    }
-                  }}
-                  onToggleSpecial={async (game) => {
-                    try {
-                      await updateGame(game.id, { isSpecial: !game.isSpecial });
-                      showToast(game.isSpecial ? 'Removed special tag' : 'Marked as special', 'success');
-                    } catch (err) {
-                      showToast('Failed to update', 'error');
-                    }
-                  }}
-                  onDelete={(game) => handleDelete(game.id, game.name)}
-                  onStartGame={async (game) => {
-                    const today = new Date().toISOString().split('T')[0];
-                    await updateGame(game.id, { status: 'In Progress', startDate: game.startDate || today });
-                    showUndo({
-                      message: `"${game.name}" set to In Progress`,
-                      onUndo: async () => { await updateGame(game.id, { status: game.status }); },
-                    });
-                  }}
-                  isInQueue={isInQueue}
-                  sortBy={sortBy}
-                  gameColors={gameColors}
-                  gameQuips={gameQuips}
-                  eloByGameId={eloByGameId}
-                  tierAssignments={allTimeTiers}
-                  eloTierRanks={eloTierRanks}
-                />
-              )}
-            </>
-          )}
-
           {tabMode === 'timeline' && (
-            <TimelineView
+            <TimelineView userId={user?.uid ?? 'local-user'} onOpenGame={setDetailGameId}
               games={games}
               gamesWithMetrics={gamesWithMetrics}
               updateGame={updateGame}
@@ -1701,7 +1721,7 @@ function GamingWorkspace() {
           )}
 
           {tabMode === 'stats' && games.length > 0 && (
-            <StatsView
+            <StatsView onOpenGame={setDetailGameId}
               games={gamesWithMetrics}
               summary={summary}
               budgets={budgets}
@@ -2175,6 +2195,7 @@ function GamingWorkspace() {
       {detailGame && (
         <GameBottomSheet
           game={detailGame}
+          onFinish={() => { void handleComplete(detailGame); setDetailGame(null); }}
           onAskCoach={() => setCoach({ gameId: detailGame.id })}
           onPlanPurchase={() => planPurchase(detailGame)}
           inBuyQueue={inBuyQueue(detailGame)}

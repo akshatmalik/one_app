@@ -1,5 +1,7 @@
 'use client';
 
+import { playHistory } from '../lib/continue-playing';
+import { formatSessionDuration } from '../lib/session-duration';
 import { ratingLabel } from '../lib/ratings';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { Clock, ShoppingCart, ChevronDown, ChevronUp, ListPlus, Check, Heart, Edit3, Trash2, Trophy, Sparkles, Zap, MessageCircle, ArrowLeftRight, Share2, Play } from 'lucide-react';
@@ -10,7 +12,8 @@ import {
   getCompletionProbability,
   getValueTrajectory,
   getFranchiseInfo,
-  parseLocalDate,
+  toDateKey,
+  getRatingRank,
   getProgressPercent,
   getRelationshipStatus,
   getCardRarity,
@@ -47,6 +50,7 @@ interface GameBottomSheetProps {
   isInQueue: boolean;
   isTimerActive?: boolean;
   onStartTimer?: () => void;
+  onFinish: () => void;
 }
 
 function getValueColor(rating: string): string {
@@ -75,6 +79,7 @@ export function GameBottomSheet({
   isInQueue,
   isTimerActive,
   onStartTimer,
+  onFinish,
 }: GameBottomSheetProps) {
   const [showAwards, setShowAwards] = useState(false);
   const [showJourney, setShowJourney] = useState(false);
@@ -94,7 +99,8 @@ export function GameBottomSheet({
   const completionProb = useMemo(() => getCompletionProbability(game, allGames), [game, allGames]);
   const valTraj = useMemo(() => getValueTrajectory(game), [game]);
   const franchise = useMemo(() => getFranchiseInfo(game, allGames), [game, allGames]);
-  const progressPct = useMemo(() => getProgressPercent(game), [game]);
+  const progressPct = game.expectedHours && game.expectedHours > 0
+    ? Math.min(100, Math.round(totalHours * 100 / game.expectedHours)) : getProgressPercent(game);
   const rankBars = useMemo(() => getLibraryRankBars(game, allGames), [game, allGames]);
   const milestoneTimings = useMemo(() => getMilestoneTimings(game, allGames), [game, allGames]);
   const nextMilestone = useMemo(() => getNextMilestone(game, allGames), [game, allGames]);
@@ -103,6 +109,7 @@ export function GameBottomSheet({
   // Load AI insight pack in background when sheet opens
   useEffect(() => {
     let cancelled = false;
+    if (game.status === 'Wishlist') return;
     setInsightLoading(true);
     setInsightPack(null);
     generateGameInsightPack(
@@ -119,12 +126,13 @@ export function GameBottomSheet({
       .then(pack => { if (!cancelled) { setInsightPack(pack); setInsightLoading(false); } })
       .catch(() => { if (!cancelled) setInsightLoading(false); });
     return () => { cancelled = true; };
-  }, [game.id, totalHours, game.rating]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [game.id, totalHours, game.rating, game.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const sortedLogs = useMemo(() => {
-    if (!game.playLogs || game.playLogs.length === 0) return [];
-    return [...game.playLogs].sort((a, b) => parseLocalDate(b.date).getTime() - parseLocalDate(a.date).getTime());
-  }, [game.playLogs]);
+  const history = playHistory(game, toDateKey(new Date()));
+  const rated = getRatingRank(game, allGames);
+  const wishlist = game.status === 'Wishlist';
+  const finished = game.status === 'Completed' || game.status === 'Abandoned';
+  const playing = game.status === 'In Progress' || game.status === 'Pick Up Later';
 
   const franchiseGames = useMemo(() => {
     if (!game.franchise) return [];
@@ -182,12 +190,10 @@ export function GameBottomSheet({
         ref={sheetRef}
         className="relative bg-[#0e0e16] rounded-t-2xl max-h-[90dvh] overflow-hidden animate-bottom-sheet-up flex flex-col"
         onClick={(e) => e.stopPropagation()}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
       >
-        {/* Drag handle */}
-        <div className="flex justify-center pt-3 pb-2 shrink-0">
+        {/* Limit drag-to-dismiss to the handle so scrolling back to the top is safe. */}
+        <div className="flex justify-center pt-3 pb-3 shrink-0 touch-none"
+          onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}>
           <div className="w-10 h-1 bg-white/20 rounded-full" />
         </div>
 
@@ -196,7 +202,7 @@ export function GameBottomSheet({
           {/* Hero */}
           <div className="relative">
             {game.thumbnail ? (
-              <div className="relative h-44 overflow-hidden">
+              <div className="absolute inset-0 overflow-hidden">
                 <img
                   src={game.thumbnail}
                   alt={game.name}
@@ -205,11 +211,11 @@ export function GameBottomSheet({
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0e0e16] via-[#0e0e16]/50 to-transparent" />
               </div>
             ) : (
-              <div className="h-28 bg-gradient-to-r from-purple-900/20 to-blue-900/20" />
+              <div className="absolute inset-0 bg-gradient-to-r from-purple-900/20 to-blue-900/20" />
             )}
 
             {/* Game info overlay */}
-            <div className="absolute bottom-0 left-0 right-0 p-5">
+            <div className="relative p-5 pt-8">
               <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <span
                   className="text-xs px-2.5 py-1 rounded-full font-bold"
@@ -240,10 +246,10 @@ export function GameBottomSheet({
                   </span>
                 )}
               </div>
-              <h1 className="text-2xl font-bold text-white mb-1">{game.name}</h1>
+              <h1 className="text-2xl font-bold text-white mb-1 break-words">{game.name}</h1>
               <div className="flex items-center gap-2 text-xs text-white/40 flex-wrap">
                 <button onClick={onAskCoach} className="inline-flex items-center gap-1.5 rounded-lg bg-purple-400/15 px-2.5 py-2 text-xs font-medium text-purple-200 hover:bg-purple-400/25">
-                  <Sparkles size={13} /> Ask Coach
+                  <Sparkles size={13} /> Ask Assistant
                 </button>
                 {game.platform && <span>{game.platform}</span>}
                 {game.platform && game.genre && <span>·</span>}
@@ -258,11 +264,52 @@ export function GameBottomSheet({
             </div>
           </div>
 
+          <section className="mx-5 rounded-xl border border-indigo-300/15 bg-indigo-400/[0.07] p-3 text-xs text-white/70">
+            <h2 className="mb-1 text-sm font-semibold text-indigo-200">
+              {game.status === 'In Progress' ? 'Playing' : game.status}
+            </h2>
+            {wishlist ? (
+              <>
+                <p>{game.releaseDate ? `Release · ${game.releaseDate}` : 'Release date unconfirmed'} · {game.price > 0 ? `$${game.price}` : 'Price unknown'}</p>
+                <button onClick={onPlanPurchase} className="mt-3 flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-emerald-500/15 font-medium text-emerald-200">
+                  <ShoppingCart size={14} /> {inBuyQueue ? 'View Buy Queue' : 'Plan purchase'}
+                </button>
+              </>
+            ) : finished ? (
+              <>
+                <p>{formatSessionDuration(totalHours)} played · {history.sessions} logged sessions</p>
+                <p className="mt-1">{ratingLabel(game.rating)} {rated.rank > 0 && `· ${rated.label} by rating`}</p>
+                <div className="mt-3 flex gap-2">
+                  <button onClick={onEdit} className="min-h-10 flex-1 rounded-lg bg-indigo-500/25 text-indigo-100">{game.rating ? 'Edit rating' : 'Rate game'}</button>
+                  <button onClick={onOpenReviewChat} className="min-h-10 flex-1 rounded-lg bg-white/5">Review</button>
+                  <button onClick={onCompare} className="min-h-10 flex-1 rounded-lg bg-white/5">Compare</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p>{history.progress}</p>
+                {history.recent && <p className="mt-1">{history.recent}{history.sessions > 0 && ` · ${formatSessionDuration(history.average)} average`}</p>}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {onStartTimer && <button disabled={isTimerActive} onClick={() => { onStartTimer(); onClose(); }}
+                    className="flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg bg-indigo-500/30 px-2 font-medium text-indigo-100 disabled:opacity-50">
+                    <Play size={13} /> {isTimerActive ? 'Timer active' : 'Start timer'}
+                  </button>}
+                  <button onClick={onOpenPlayLog} className="min-h-10 flex-1 rounded-lg bg-white/5 px-2">Log time</button>
+                  {playing ? (
+                    <button onClick={onFinish} className="min-h-10 flex-1 rounded-lg bg-emerald-500/10 px-2 text-emerald-200">Finish</button>
+                  ) : (
+                    <button onClick={onToggleQueue} className="min-h-10 flex-1 rounded-lg bg-white/5 px-2">{isInQueue ? 'Unqueue' : 'Up Next'}</button>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+
           {/* Progress bar */}
-          {progressPct > 0 && progressPct < 100 && (
+          {playing && progressPct > 0 && progressPct < 100 && (
             <div className="px-5 pt-3">
               <div className="flex items-center justify-between text-xs text-white/40 mb-1">
-                <span>Progress</span>
+                <span>Estimated progress</span>
                 <span>{progressPct}%</span>
               </div>
               <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
@@ -271,6 +318,7 @@ export function GameBottomSheet({
             </div>
           )}
 
+          {!wishlist && <>
           {/* Key Stats */}
           <div className="grid grid-cols-4 gap-2 p-5">
             <div className="text-center p-2 bg-white/[0.03] rounded-lg">
@@ -282,7 +330,7 @@ export function GameBottomSheet({
               <div className="text-[10px] text-white/30 mt-0.5">price</div>
             </div>
             <div className="text-center p-2 bg-white/[0.03] rounded-lg">
-              <div className="text-white/80 font-bold text-sm">{totalHours}h</div>
+              <div className="text-white/80 font-bold text-sm">{formatSessionDuration(totalHours)}</div>
               <div className="text-[10px] text-white/30 mt-0.5">played</div>
             </div>
             <div className="text-center p-2 bg-white/[0.03] rounded-lg">
@@ -515,20 +563,6 @@ export function GameBottomSheet({
                 onLogTime={(hours) => onLogTime(hours)}
                 onOpenFullLog={onOpenPlayLog}
               />
-              {onStartTimer && (
-                <button
-                  onClick={onStartTimer}
-                  disabled={isTimerActive}
-                  className={clsx(
-                    'w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold transition-all',
-                    isTimerActive
-                      ? 'bg-purple-500/10 text-purple-400/50'
-                      : 'bg-purple-600/20 text-purple-300 active:bg-purple-600/40 border border-purple-500/10'
-                  )}
-                >
-                  <Play size={14} /> {isTimerActive ? 'Timer Running' : 'Start Live Timer'}
-                </button>
-              )}
             </div>
           )}
 
@@ -629,6 +663,8 @@ export function GameBottomSheet({
             </div>
           )}
 
+          </>}
+
           {/* Franchise Context */}
           {franchise && franchiseGames.length >= 2 && (
             <div className="mx-5 mb-4 p-4 bg-purple-500/5 border border-purple-500/10 rounded-xl">
@@ -667,6 +703,7 @@ export function GameBottomSheet({
             </div>
           )}
 
+          {!wishlist && <>
           {/* Review Chat */}
           <div className="mx-5 mb-4">
             {game.reviewMessages && game.reviewMessages.length > 0 ? (
@@ -722,6 +759,8 @@ export function GameBottomSheet({
           {showReviewCard && (
             <ReviewCard game={game} onClose={() => setShowReviewCard(false)} />
           )}
+
+          </>}
 
           {/* Notes */}
           {game.notes && (

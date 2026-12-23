@@ -9407,10 +9407,17 @@ export interface WeekRecapData {
   pulse: ActivityPulseData;
 }
 
-export function getWeekRecapData(games: Game[]): WeekRecapData {
-  const thisWeek = getPeriodStats(games, 7);
-  const lastWeek = getLastWeekStats(games);
-  const thisMonth = getPeriodStats(games, 30);
+export function getWeekRecapData(games: Game[], today = new Date()): WeekRecapData {
+  const monday = new Date(today);
+  monday.setHours(0, 0, 0, 0);
+  monday.setDate(today.getDate() - (today.getDay() + 6) % 7);
+  const priorMonday = new Date(monday);
+  priorMonday.setDate(monday.getDate() - 7);
+  const priorDay = new Date(today);
+  priorDay.setDate(today.getDate() - 7);
+  const thisWeek = getPeriodStatsForRange(games, monday, today);
+  const lastWeek = getPeriodStatsForRange(games, priorMonday, priorDay);
+  const thisMonth = getPeriodStatsForRange(games, new Date(today.getFullYear(), today.getMonth(), 1), today);
   const streak = getCurrentGamingStreak(games);
   const pulse = getActivityPulse(games);
 

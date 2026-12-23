@@ -27,6 +27,8 @@ import { StorySoFar } from './StorySoFar';
 import clsx from 'clsx';
 
 interface TimelineViewProps {
+  onOpenGame: (id: string) => void;
+  userId: string;
   games: Game[];
   gamesWithMetrics?: GameWithMetrics[];
   updateGame?: (id: string, updates: Partial<Game>) => Promise<Game>;
@@ -43,8 +45,20 @@ type TimelineEvent = Omit<GameEvent, 'type'> & {
   milestoneColor?: string;
 };
 
-export function TimelineView({ games, gamesWithMetrics, updateGame, onLogTime, onQuickAddTime }: TimelineViewProps) {
+export function TimelineView({ userId, onOpenGame, games, gamesWithMetrics, updateGame, onLogTime, onQuickAddTime }: TimelineViewProps) {
   const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [view,setView] = useState<'Feed' | 'Calendar' | 'Story'>('Feed');
+  const [query,setQuery] = useState('');
+  const [month,setMonth] = useState('');
+  const [limit,setLimit] = useState(20);
+  const pinKey = 'ga-pinned-moments-' + userId;
+  const [pins,setPins] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(pinKey) || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch { return []; }
+  });
+  const [onlyPins,setOnlyPins] = useState(false);
   const [weekOffset, setWeekOffset] = useState(0);
   const [aiRecaps, setAiRecaps] = useState<Record<string, string>>({});
   const [chapterTitles, setChapterTitles] = useState<Record<string, string>>({});
@@ -92,6 +106,12 @@ export function TimelineView({ games, gamesWithMetrics, updateGame, onLogTime, o
 
     return allEvents.sort((a, b) => parseLocalDate(b.date).getTime() - parseLocalDate(a.date).getTime());
   }, [games]);
+
+  const matches = useMemo(() => events.filter(e =>
+    (!month || e.date.startsWith(month)) && (!onlyPins || pins.includes(e.id)) &&
+    [e.type === 'milestone' ? e.milestoneTitle : e.game.name, e.type, e.date, e.notes, e.milestoneDescription]
+      .some(value => value?.toLowerCase().includes(query.trim().toLowerCase()))
+  ), [events,month,onlyPins,pins,query]);
 
   // Group events by month
   const groupedEvents = useMemo(() => {
@@ -193,6 +213,7 @@ export function TimelineView({ games, gamesWithMetrics, updateGame, onLogTime, o
 
   // Load AI recaps lazily
   useEffect(() => {
+    if (view !== 'Story') return;
     const loadRecaps = async () => {
       // Only load for first 3 months
       const topMonths = monthKeys.slice(0, 3);
@@ -215,10 +236,11 @@ export function TimelineView({ games, gamesWithMetrics, updateGame, onLogTime, o
       }
     };
     if (monthKeys.length > 0) loadRecaps();
-  }, [monthKeys.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view,monthKeys.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load chapter titles
   useEffect(() => {
+    if (view !== 'Story') return;
     const loadTitles = async () => {
       try {
         const titles = await generateYearChapterTitles(games);
@@ -228,10 +250,11 @@ export function TimelineView({ games, gamesWithMetrics, updateGame, onLogTime, o
       }
     };
     if (games.length > 0) loadTitles();
-  }, [games.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view,games.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load month chapter titles
   useEffect(() => {
+    if (view !== 'Story') return;
     const loadMonthTitles = async () => {
       try {
         const topMonths = monthKeys.slice(0, 6);
@@ -243,7 +266,7 @@ export function TimelineView({ games, gamesWithMetrics, updateGame, onLogTime, o
       }
     };
     if (monthKeys.length > 0 && games.length > 0) loadMonthTitles();
-  }, [monthKeys.length, games.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view,monthKeys.length, games.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const formatMonth = (monthKey: string) => {
     const [year, month] = monthKey.split('-');
@@ -560,6 +583,44 @@ export function TimelineView({ games, gamesWithMetrics, updateGame, onLogTime, o
         />
       )}
 
+      <div className="flex gap-1 rounded-xl border border-white/10 bg-white/[0.025] p-1">
+        {(['Feed','Calendar','Story'] as const).map(tab=><button key={tab} aria-pressed={view===tab} onClick={()=>setView(tab)}
+          className="min-h-10 flex-1 rounded-lg text-sm text-white/60 aria-pressed:bg-violet-400/15 aria-pressed:text-violet-200">{tab}</button>)}
+      </div>
+      {view==='Feed' && <section className="space-y-3">
+        <div className="flex flex-wrap gap-2">
+          <input type="search" placeholder="Search games, dates or notes" aria-label="Search timeline" value={query}
+            onChange={e=>{setQuery(e.target.value);setLimit(20);}}
+            className="min-w-0 w-full rounded-xl border border-white/10 bg-white/5 p-3 text-base text-white"/>
+          <select aria-label="Timeline month" value={month} onChange={e=>{setMonth(e.target.value);setLimit(20);}}
+            className="min-w-0 flex-1 rounded-lg bg-zinc-900 p-2 text-sm text-white">
+            <option value="">All months</option>
+            {monthKeys.map(m=><option key={m} value={m}>{formatMonth(m)}</option>)}
+          </select>
+          <button onClick={()=>setOnlyPins(!onlyPins)} aria-pressed={onlyPins} className="min-h-10 rounded-lg bg-white/5 px-3 text-xs text-violet-200 aria-pressed:bg-violet-400/25">Pinned · {events.filter(e=>pins.includes(e.id)).length}</button>
+          {onQuickAddTime && <button onClick={()=>setShowQuickAdd(true)} className="rounded-lg bg-purple-600 px-3 text-xs text-white">+ Log</button>}
+        </div>
+        {!matches.length && <p className="py-6 text-sm text-white/60">No matching moments. Try a different month or filter.</p>}
+        {matches.slice(0,limit).map((e,i)=><div key={e.id}>
+          {matches[i-1]?.date!==e.date && <h3 className="mb-2 mt-5 text-xs font-medium text-violet-200">{parseLocalDate(e.date).toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric',year:'numeric'})}</h3>}
+          <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.025] p-3">
+            {e.type!=='milestone' && e.game.thumbnail && <img src={e.game.thumbnail} alt="" className="h-14 w-11 shrink-0 rounded-lg object-cover"/>}
+            <button disabled={e.type==='milestone'} onClick={()=>onOpenGame(e.game.id)} className="min-w-0 flex-1 text-left">
+              <span className="block truncate text-sm font-semibold text-white">{e.type==='milestone'?e.milestoneTitle:e.game.name}</span>
+              <span className="block break-words text-xs text-white/65">{getEventLabel(e)}</span>
+              {e.notes && <span className="mt-1 block break-words text-xs italic text-violet-200">{e.notes}</span>}
+            </button>
+            <button className="min-h-11 px-2 text-xs text-white/60 aria-pressed:text-amber-200" aria-pressed={pins.includes(e.id)} onClick={()=>{
+              const next = pins.includes(e.id) ? pins.filter(id=>id!==e.id) : [...pins,e.id];
+              setPins(next);
+              try { localStorage.setItem(pinKey,JSON.stringify(next)); } catch { /* keep the current session */ }
+            }}>{pins.includes(e.id)?'Unpin':'Pin'}</button>
+          </div>
+        </div>)}
+        {matches.length > limit && <button className="w-full rounded-xl bg-white/5 p-3 text-sm text-white" onClick={()=>setLimit(limit+20)}>Earlier moments</button>}
+      </section>}
+      {view==='Calendar' && <><GamingCalendar games={games}/><TimelinePeriodCards games={games}/></>}
+      {view==='Story' && <>
       {/* Story So Far — scrollable chronicle of what you played and for how long */}
       <StorySoFar games={games} />
 
@@ -580,8 +641,7 @@ export function TimelineView({ games, gamesWithMetrics, updateGame, onLogTime, o
       {/* Cumulative Hours Counter */}
       <CumulativeHoursCounter games={games} />
 
-      {/* Gaming Calendar */}
-      <GamingCalendar games={games} />
+
 
       <TimelinePeriodCards games={games} />
 
@@ -1006,6 +1066,7 @@ export function TimelineView({ games, gamesWithMetrics, updateGame, onLogTime, o
         <ActivityFeed games={games} />
       </div>
 
+      </>}
       {showQuickAdd && onQuickAddTime && (
         <QuickAddTimeModal games={games} onSave={handleQuickAddTime} onClose={() => setShowQuickAdd(false)} />
       )}

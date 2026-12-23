@@ -18,6 +18,7 @@ interface TodayDashboardProps {
   wishlistNextAffordable?: WishlistAffordabilityItem;
   alerts: GameAlert[];
   onAlertAction: (alert: GameAlert) => void;
+  continuePlaying: React.ReactNode;
   tonight: React.ReactNode;
   overview: React.ReactNode;
   onAddGame: () => void;
@@ -49,7 +50,7 @@ function getGreeting(): string {
   return 'Good evening';
 }
 
-export function TodayDashboard({ games, userId, replayCandidate, wishlistNextAffordable, alerts, onAlertAction, tonight, overview, onAddGame, dueCapsules, onOpenTimeCapsule, onOpenReplayRadar, onOpenQueue }: TodayDashboardProps) {
+export function TodayDashboard({ games, userId, replayCandidate, wishlistNextAffordable, alerts, onAlertAction, continuePlaying, tonight, overview, onAddGame, dueCapsules, onOpenTimeCapsule, onOpenReplayRadar, onOpenQueue }: TodayDashboardProps) {
   const greeting = getGreeting();
   const dateLabel = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const topAlert = useMemo(() => {
@@ -90,6 +91,7 @@ export function TodayDashboard({ games, userId, replayCandidate, wishlistNextAff
         <ActivityPulse games={games} />
       </div>
 
+      {continuePlaying}
       {tonight}
       {overview}
 
