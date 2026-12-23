@@ -17,6 +17,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { decisionFor, decisionLabels, decisions, plusDeadline, plusMatch } from '../lib/buy-plan';
+import { loadSaleWindows } from '../lib/sale-windows';
 import { formatReleaseDate } from '../lib/release-date';
 import { Game, GameRecommendation, BudgetSettings, PurchaseQueueEntry } from '../lib/types';
 import { completePurchase, findPurchaseGame, localPurchaseDate, type PurchaseActions } from '../lib/purchase';
@@ -40,6 +41,7 @@ type PriceMode = 'full' | 'deal' | 'model';
 
 interface Props extends Pick<PurchaseActions, 'onAddGame' | 'onUpdateGame'> {
   purchaseQueue: ReturnType<typeof usePurchaseQueue>;
+  userId: string | null;
   subscriptionGames?: GameRecommendation[];
   plannedPlayDates?: Record<string, string>;
   wishlistGames: Game[];
@@ -70,7 +72,7 @@ function formatMoney(n: number): string {
   return `$${n.toFixed(0)}`;
 }
 
-export function BuyQueueTab({ subscriptionGames = [], plannedPlayDates = {}, purchaseQueue, wishlistGames, allGames, budgets, yearSpent, onGoToBudget, onAddGame, onUpdateGame, onAddToPlayQueue }: Props) {
+export function BuyQueueTab({ userId, subscriptionGames = [], plannedPlayDates = {}, purchaseQueue, wishlistGames, allGames, budgets, yearSpent, onGoToBudget, onAddGame, onUpdateGame, onAddToPlayQueue }: Props) {
   const {
     entries,
     pendingLinks,
@@ -146,7 +148,7 @@ export function BuyQueueTab({ subscriptionGames = [], plannedPlayDates = {}, pur
     const matches = new Map(watchEntries.map(entry => [entry.id, plusMatch(entry, subscriptionGames)]));
     const groups = [...decisions, 'plus' as const].map(key => ({
       key,
-      label: key === 'plus' ? 'Available through PS Plus' : decisionLabels[key],
+      label: key === 'plus' ? 'Check PS Plus access' : key === 'now' ? 'Buy now or at launch' : decisionLabels[key],
       games: watchEntries.filter(entry => (matches.get(entry.id) ? 'plus' : decisionFor(entry)) === key),
     }));
     return groups.filter(group => group.games.length);
@@ -210,7 +212,13 @@ export function BuyQueueTab({ subscriptionGames = [], plannedPlayDates = {}, pur
   );
 
   // Sale season
-  const saleSeason = useMemo(() => getSaleSeasonIndicator(), []);
+  const [savedSales, setSavedSales] = useState(() => loadSaleWindows(userId));
+  useEffect(() => {
+    const refresh = () => setSavedSales(loadSaleWindows(userId));
+    window.addEventListener('ga-sale-windows', refresh);
+    return () => window.removeEventListener('ga-sale-windows', refresh);
+  }, [userId]);
+  const saleSeason = getSaleSeasonIndicator(savedSales);
 
   // Deal alerts — committed watches plus deferred (deferred is the discount-watch bucket)
   const dealsAtTarget = useMemo(() =>
@@ -249,7 +257,7 @@ export function BuyQueueTab({ subscriptionGames = [], plannedPlayDates = {}, pur
   const handleAskAI = async () => {
     setAiLoading(true);
     try {
-      const ctx = buildBuyQueueAIContext(activeEntries, maybeEntries, deferredEntries, allGames, yearBudget, yearSpent);
+      const ctx = buildBuyQueueAIContext(activeEntries, maybeEntries, deferredEntries, allGames, yearBudget, yearSpent, saleSeason);
       const advice = await generateBuyQueueAdvice(ctx);
       setAiAdvice(advice);
     } finally {
@@ -473,6 +481,10 @@ export function BuyQueueTab({ subscriptionGames = [], plannedPlayDates = {}, pur
           ))}
         </section>
       )}
+      <details className="space-y-3">
+        <summary className="cursor-pointer rounded-xl bg-white/5 p-3 text-sm text-violet-200">
+          Prices &amp; budget · {yearBudget == null ? 'Set budget' : '$' + yearSpent.toFixed(0) + ' of $' + yearBudget}
+        </summary>
       {/* Bulk price refresh */}
       {priceCheckTargets > 0 && (
         <button
@@ -483,42 +495,6 @@ export function BuyQueueTab({ subscriptionGames = [], plannedPlayDates = {}, pur
           <RefreshCw size={13} className={checkingAllPrices ? 'animate-spin' : ''} />
           {checkingAllPrices ? `Checking prices...` : `Check PC prices (${priceCheckTargets})`}
         </button>
-      )}
-
-      {/* Deal Alert Banner */}
-      {dealsAtTarget.length > 0 && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.08] p-3 buy-queue-deal-alert">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center flex-shrink-0">
-              <Target size={16} className="text-emerald-400" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="text-sm font-medium text-emerald-400">
-                {dealsAtTarget.length} game{dealsAtTarget.length !== 1 ? 's' : ''} at target price!
-              </div>
-              <div className="text-[11px] text-emerald-400/60 truncate">
-                {dealsAtTarget.map(e => e.gameName).join(', ')}
-              </div>
-            </div>
-            <Sparkles size={14} className="text-emerald-400/50 flex-shrink-0" />
-          </div>
-        </div>
-      )}
-
-      {/* Sale Season Badge */}
-      {saleSeason && (
-        <div className={clsx(
-          'flex items-center gap-2 px-3 py-2 rounded-lg text-xs',
-          saleSeason.inSeason
-            ? 'bg-amber-500/10 border border-amber-500/20 text-amber-400'
-            : 'bg-white/[0.02] border border-white/5 text-white/40'
-        )}>
-          <Tag size={12} />
-          <span className="font-medium">{saleSeason.label}</span>
-          {!saleSeason.inSeason && saleSeason.daysUntil <= 30 && (
-            <span className="text-[10px] text-white/25 ml-auto">Consider waiting</span>
-          )}
-        </div>
       )}
 
       {/* Budget card — ring + pricing model + how-many-fit headline */}
@@ -612,6 +588,43 @@ export function BuyQueueTab({ subscriptionGames = [], plannedPlayDates = {}, pur
         )}
       </div>
 
+      </details>
+      {/* Deal Alert Banner */}
+      {dealsAtTarget.length > 0 && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.08] p-3 buy-queue-deal-alert">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center flex-shrink-0">
+              <Target size={16} className="text-emerald-400" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-medium text-emerald-400">
+                {dealsAtTarget.length} game{dealsAtTarget.length !== 1 ? 's' : ''} at target price!
+              </div>
+              <div className="text-[11px] text-emerald-400/60 truncate">
+                {dealsAtTarget.map(e => e.gameName).join(', ')}
+              </div>
+            </div>
+            <Sparkles size={14} className="text-emerald-400/50 flex-shrink-0" />
+          </div>
+        </div>
+      )}
+
+      {/* Sale Season Badge */}
+      {saleSeason && (
+        <div className={clsx(
+          'flex items-center gap-2 px-3 py-2 rounded-lg text-xs',
+          saleSeason.inSeason
+            ? 'bg-amber-500/10 border border-amber-500/20 text-amber-400'
+            : 'bg-white/[0.02] border border-white/5 text-white/40'
+        )}>
+          <Tag size={12} />
+          <span className="font-medium">{saleSeason.label}</span>
+          {!saleSeason.inSeason && saleSeason.daysUntil <= 30 && (
+            <span className="text-[10px] text-white/25 ml-auto">Consider waiting</span>
+          )}
+        </div>
+      )}
+
       {/* Header bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 flex-wrap">
@@ -642,13 +655,13 @@ export function BuyQueueTab({ subscriptionGames = [], plannedPlayDates = {}, pur
               disabled={aiLoading}
               className={clsx('flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all',
                 aiAdvice ? 'bg-purple-500/15 text-purple-400' : 'bg-white/5 text-white/40 hover:text-white/60')}
-              title="Ask AI: should I buy these?"
+              aria-label="Review purchases with AI" title="Review purchases with AI"
             >
-              {aiLoading ? <Loader2 size={13} className="animate-spin" /> : <Wand2 size={13} />}
+              {aiLoading ? <Loader2 size={13} className="animate-spin" /> : <Wand2 size={13} />} AI review
             </button>
           )}
           <button
-            onClick={() => setShowStats(!showStats)}
+            aria-label="Purchase statistics" onClick={() => setShowStats(!showStats)}
             className={clsx('flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all',
               showStats ? 'bg-emerald-500/15 text-emerald-400' : 'bg-white/5 text-white/40 hover:text-white/60')}
           >

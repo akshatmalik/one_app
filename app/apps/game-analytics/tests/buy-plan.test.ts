@@ -38,3 +38,19 @@ test('current monthly PS Plus games have a conservative claim deadline and expir
   assert.equal(plusMatch({ ...game, platform: 'PC' }, [rec], now), undefined);
   assert.equal(plusDeadline({ ...rec, subscriptionBucket: 'catalog' }, now), undefined);
 });
+
+import { buildBuyQueueAIContext, getPriceWatchAlerts, getSaleSeasonIndicator } from '../lib/calculations';
+
+test('Buy Queue distinguishes recurring estimates from user-saved windows', () => {
+  const now = new Date(2026,11,22);
+  assert.match(getSaleSeasonIndicator([],now)!.label, /^Estimated/);
+  const sale = getSaleSeasonIndicator([{name:'Winter sale',start:'2026-12-25',end:'2027-01-02'}],now);
+  assert.equal(sale?.daysUntil,3);
+  assert.match(sale!.label,/^Saved/);
+});
+
+test('expired offers cannot trigger sale alerts or appear as current AI prices', () => {
+  const expired = {...game, currentPrice: 15, targetPrice: 20, offerEndsOn: '2020-03-31'};
+  assert.deepEqual(getPriceWatchAlerts([expired]), []);
+  assert.equal(buildBuyQueueAIContext([expired],[],[],[],null,0).entries[0].currentPrice,null);
+});

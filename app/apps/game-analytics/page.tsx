@@ -1913,7 +1913,7 @@ function GamingWorkspace() {
                 return <button key={month} onClick={()=>setCoach({})} className="rounded-lg bg-white/5 px-3 py-2 text-violet-200">{month} · ${spent.toFixed(2)} / ${limit}</button>;
               })}
             </div>}
-            <BuyQueueTab
+            <BuyQueueTab userId={user?.uid ?? null}
               subscriptionGames={subscriptionGames} plannedPlayDates={plannedPlayDates}
               purchaseQueue={purchaseQueue}
               wishlistGames={games.filter(g => g.status === 'Wishlist')}

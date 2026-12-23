@@ -1,3 +1,4 @@
+import { forecastWindows, type SaleWindow } from './sale-windows';
 import { averageRatingOf } from './ratings';
 import { yearComparison, yearCutoff } from './full-rewind';
 import { Game, GameStatus, GameMetrics, AnalyticsSummary, TasteProfile, SessionMood, SessionContext, BudgetSettings, GamingGoal } from './types';
@@ -13393,44 +13394,14 @@ export function getQueueImpactSnapshot(
 /**
  * Sale Season Indicator (Feature #20)
  */
-export function getSaleSeasonIndicator(): { inSeason: boolean; label: string; daysUntil: number } | null {
-  const now = new Date();
-  const month = now.getMonth(); // 0-indexed
-  const day = now.getDate();
-
-  // Known major sale periods
-  const salePeriods = [
-    { name: 'Steam Winter Sale', startMonth: 11, startDay: 19, endMonth: 0, endDay: 3 },
-    { name: 'Black Friday', startMonth: 10, startDay: 20, endMonth: 11, endDay: 2 },
-    { name: 'PS Days of Play', startMonth: 4, startDay: 25, endMonth: 5, endDay: 9 },
-    { name: 'Steam Summer Sale', startMonth: 5, startDay: 22, endMonth: 6, endDay: 7 },
-    { name: 'Holiday Sales', startMonth: 11, startDay: 15, endMonth: 0, endDay: 5 },
-  ];
-
-  // Check if we're in a sale period
-  for (const sale of salePeriods) {
-    const inRange = (sale.endMonth >= sale.startMonth)
-      ? (month >= sale.startMonth && month <= sale.endMonth &&
-         (month > sale.startMonth || day >= sale.startDay) &&
-         (month < sale.endMonth || day <= sale.endDay))
-      : ((month >= sale.startMonth && (month > sale.startMonth || day >= sale.startDay)) ||
-         (month <= sale.endMonth && (month < sale.endMonth || day <= sale.endDay)));
-    if (inRange) return { inSeason: true, label: `${sale.name} now!`, daysUntil: 0 };
-  }
-
-  // Find next upcoming sale
-  let closest: { name: string; daysUntil: number } | null = null;
-  for (const sale of salePeriods) {
-    const saleStart = new Date(now.getFullYear(), sale.startMonth, sale.startDay);
-    if (saleStart <= now) saleStart.setFullYear(saleStart.getFullYear() + 1);
-    const diff = Math.round((saleStart.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-    if (diff <= 60 && (!closest || diff < closest.daysUntil)) {
-      closest = { name: sale.name, daysUntil: diff };
-    }
-  }
-
-  if (closest) return { inSeason: false, label: `${closest.name} in ${closest.daysUntil}d`, daysUntil: closest.daysUntil };
-  return null;
+export function getSaleSeasonIndicator(saved: SaleWindow[] = [], now = new Date()) {
+  const today = formatLocalISODate(now);
+  const sale = forecastWindows(now, saved)[0];
+  if (!sale) return null;
+  const daysUntil = Math.max(0, Math.round((Date.parse(sale.start) - Date.parse(today)) / 86400000));
+  const source = sale.estimated ? 'Estimated' : 'Saved';
+  const when = daysUntil ? 'starts ' + sale.start : 'through ' + sale.end;
+  return { inSeason: daysUntil === 0, label: source + ' · ' + sale.name + ' · ' + when, daysUntil };
 }
 
 /**
@@ -13550,10 +13521,14 @@ export function buildBuyQueueAIContext(
   deferredEntries: PurchaseQueueEntry[],
   allGames: Game[],
   yearBudget: number | null,
-  yearSpent: number
+  yearSpent: number,
+  sale = getSaleSeasonIndicator()
 ): BuyQueueAIContext {
   const now = Date.now();
-  const entries = committedEntries.map(e => {
+  const today = formatLocalISODate(new Date(now));
+  const validEntries = committedEntries.map(e => e.offerEndsOn && e.offerEndsOn < today
+    ? { ...e, currentPrice: undefined } : e);
+  const entries = validEntries.map(e => {
     const start = e.addedAt || e.createdAt;
     const daysWaiting = start ? Math.floor((now - new Date(start).getTime()) / 86400000) : 0;
     return {
@@ -13570,7 +13545,7 @@ export function buildBuyQueueAIContext(
     };
   });
 
-  const totalPlannedCost = committedEntries.reduce(
+  const totalPlannedCost = validEntries.reduce(
     (s, e) => s + (e.targetPrice ?? e.currentPrice ?? e.msrpEstimate ?? 0), 0
   );
 
@@ -13584,7 +13559,6 @@ export function buildBuyQueueAIContext(
   owned.forEach(g => { if (g.genre) genreCounts[g.genre] = (genreCounts[g.genre] || 0) + 1; });
   const topGenres = Object.entries(genreCounts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
 
-  const sale = getSaleSeasonIndicator();
 
   return {
     entries,
@@ -13599,7 +13573,7 @@ export function buildBuyQueueAIContext(
     unplayedFullPriceCount,
     completionRate,
     topGenres,
-    saleSeason: sale?.inSeason ? sale.label : null,
+    saleSeason: sale?.label ?? null,
   };
 }
 
@@ -15235,12 +15209,13 @@ export function getAnniversaryAlerts(games: Game[]): GameAlert[] {
  * priceHistory/currentPrice — never mutates the queue.
  */
 export function getPriceWatchAlerts(entries: PurchaseQueueEntry[]): GameAlert[] {
+  const today = formatLocalISODate(new Date());
   const alerts: GameAlert[] = [];
 
   entries
     .filter(e => !e.purchased)
     .forEach(e => {
-      if (e.currentPrice == null) return;
+      if (e.currentPrice == null || (e.offerEndsOn && e.offerEndsOn < today)) return;
 
       if (e.targetPrice != null && e.currentPrice <= e.targetPrice) {
         alerts.push({
