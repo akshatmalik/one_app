@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import { Game, PurchaseQueueEntry } from '../lib/types';
+import { SaleForecast } from './SaleForecast';
 import { QueuePreview } from './QueuePreview';
 import { getUserGamingPace, parseLocalDate } from '../lib/calculations';
 import {
@@ -19,6 +20,12 @@ import { lookupGameLength } from '../lib/ai-timeline-service';
 import { fetchDeals, getDealLink, CheapSharkDeal } from '../lib/cheapshark-api';
 
 interface TimelineEstimatorTabProps {
+  remainingMonth: number | null;
+  limits: Record<string,number>;
+  plusCount: number;
+  userId: string | null;
+  watchEntries: PurchaseQueueEntry[];
+  onGoToBuyQueue: () => void;
   todayKey: string;
   settings: EstimatorSettings;
   onSettingsChange: (next: EstimatorSettings) => void;
@@ -45,7 +52,7 @@ function humanizeWeeks(weeks: number): string {
 }
 
 export function TimelineEstimatorTab({
-  todayKey, settings, onSettingsChange, onApplyOrder, queuedGames, allGames, upcomingEntries, annualBudget, yearSpent,
+  limits, remainingMonth, plusCount, userId, watchEntries, onGoToBuyQueue, todayKey, settings, onSettingsChange, onApplyOrder, queuedGames, allGames, upcomingEntries, annualBudget, yearSpent,
   onUpdateGame, onGoToQueue,
 }: TimelineEstimatorTabProps) {
   const pace = useMemo(() => getUserGamingPace(allGames), [allGames]);
@@ -131,10 +138,21 @@ export function TimelineEstimatorTab({
   const updatePace = (key: keyof EstimatorSettings, value: number) =>
     onSettingsChange({ ...settings, [key]: Math.min(168, Math.max(0.5, value)) });
 
+  const forecast = (
+    <>
+    {plusCount>0 && <button className="mb-2 rounded-xl bg-indigo-400/10 p-3 text-left text-xs text-indigo-200" onClick={onGoToBuyQueue}>Check {plusCount} PS Plus matches in Buy Queue before spending. These titles are excluded from suggestions.</button>}
+    <SaleForecast limits={limits} userId={userId} today={today} queue={activeQueue} games={allGames}
+      settings={settings} watchEntries={watchEntries} onGoToBuyQueue={onGoToBuyQueue}
+      availableBudget={annualBudget === null ? remainingMonth : Math.max(0, Math.min(remainingMonth ?? Infinity, annualBudget-yearSpent))} />
+    </>
+  );
+
   // ── Empty state ────────────────────────────────────────────────────
   if (activeQueue.length === 0) {
     return (
-      <div className="text-center py-16">
+      <>
+      {forecast}
+      <div className="text-center py-8">
         <CalendarClock size={48} className="mx-auto mb-4 text-white/10" />
         <p className="text-white/40 text-sm">Nothing lined up to estimate yet</p>
         <p className="text-white/25 text-xs mt-1 max-w-xs mx-auto">
@@ -149,6 +167,7 @@ export function TimelineEstimatorTab({
           </button>
         )}
       </div>
+      </>
     );
   }
 
@@ -164,10 +183,16 @@ export function TimelineEstimatorTab({
       <div className="flex items-center gap-3">
         <CalendarClock size={24} className="text-purple-400" />
         <div>
-          <h2 className="text-xl font-semibold text-white">What-if planner</h2>
+          <h2 className="text-xl font-semibold text-white">Finish dates</h2>
           <p className="text-xs text-white/40">{Number(timeline.reduce((sum, row) => sum + row.remainingHours, 0).toFixed(1))}h left in Up Next · Compare finish dates before changing your queue.</p>
         </div>
       </div>
+
+      <button className="text-purple-200 rounded-lg bg-purple-500/10 px-3 min-h-11 text-sm"
+        onClick={() => document.getElementById('queue-preview')?.scrollIntoView({ block: 'start' })}>
+        Jump to queue comparison ↓
+      </button>
+      {forecast}
 
       <details className="p-4 rounded-xl bg-white/[0.02] border border-white/5 space-y-3">
         <summary className="cursor-pointer text-sm text-white/80">Edit saved pace and presets</summary>

@@ -24,7 +24,13 @@ import { PlayLogModal } from './components/PlayLogModal';
 import { TimelineView } from './components/TimelineView';
 import { StatsView } from './components/StatsView';
 import { LibraryShelves, useLibraryShelves } from './components/LibraryShelves';
+import { purchaseForecast } from './lib/purchase-forecast';
+import { forecastWindows, loadSaleWindows } from './lib/sale-windows';
+import { plusMatch } from './lib/buy-plan';
 import { ContinuePlaying } from './components/ContinuePlaying';
+import { buildPlaythroughTimeline } from './lib/timeline-estimator';
+import { format } from 'date-fns';
+import type { GameRecommendation } from './lib/types';
 import { AIChatTab } from './components/AIChatTab';
 import { AgentExecutors } from './lib/ai-actions';
 import { UpNextTab } from './components/UpNextTab';
@@ -290,6 +296,29 @@ function GamingWorkspace() {
   const ratings = useMemo(() => ratingSummary(games), [games]);
   const [viewMode, setViewMode] = useState<ViewMode>('all');
   const [tabMode, setTabMode] = useState<GamingView>(initialView);
+  const [subscriptionGames,setSubscriptionGames] = useState<GameRecommendation[]>([]);
+  useEffect(() => {
+    if (tabMode !== 'buy-queue' && tabMode !== 'estimator') return;
+    let live = true;
+    recommendationRepository.setUserId(user?.uid ?? '');
+    recommendationRepository.getAll().then(recs => {
+      if (live) setSubscriptionGames(recs.filter(r => r.subscriptionService === 'PS Plus'));
+    }).catch(() => { if (live) setSubscriptionGames([]); });
+    return () => { live = false; };
+  },[tabMode,user?.uid]);
+  const playTimeline = useMemo(() => buildPlaythroughTimeline(
+    queuedGames.filter(g => !['Completed','Abandoned'].includes(g.status)), settings.weeklyHours, parseLocalDate(today), games,
+  ),[queuedGames,settings.weeklyHours,today,games]);
+  const monthKey = 'ga-month-limits-' + (user?.uid ?? 'local-user');
+  const [months,setMonths] = useState<Record<string,number>>(() => {
+    try { return JSON.parse(localStorage.getItem(monthKey) || '{}') ?? {}; } catch { return {}; }
+  });
+  const setMonth = (period: string, amount?: number) => {
+    const next = JSON.parse(localStorage.getItem(monthKey) || '{}') ?? {};
+    if (amount == null) delete next[period]; else next[period] = amount;
+    localStorage.setItem(monthKey,JSON.stringify(next));
+    setMonths(next);
+  };
   const [coach, setCoach] = useState<{ gameId?: string } | null>(null);
   useEffect(() => {
     if (typeof window !== 'undefined') localStorage.setItem('ga-last-tab', tabMode);
@@ -422,6 +451,26 @@ function GamingWorkspace() {
       .reduce((sum, [, val]) => sum + val, 0);
   }, [games, today]);
 
+  const remainingMonth = useMemo(() => {
+    const key = today.slice(0,7);
+    const limit = months[key];
+    if (limit == null) return null;
+    return Math.max(0,limit - (getSpendingByMonth(games.filter(g=>!g.acquiredFree))[key] ?? 0));
+  }, [today,months,games]);
+  const forecastEntries = useMemo(() => purchaseQueue.watchEntries.filter(p => !plusMatch(p,subscriptionGames)),
+    [purchaseQueue.watchEntries,subscriptionGames]);
+  const plannedPlayDates = useMemo(() => {
+    if (tabMode !== 'buy-queue') return {};
+    const sale = forecastWindows(parseLocalDate(today),loadSaleWindows(user?.uid ?? null)).find(w=>w.start>today);
+    const forecast = purchaseForecast({
+      today:parseLocalDate(today),target:parseLocalDate(sale?.start ?? today), weeklyHours:settings.weeklyHours,
+      games,queue:queuedGames,watchEntries:forecastEntries,availableBudget:remainingMonth,
+    });
+    return Object.fromEntries([
+      ...playTimeline.map(row => [row.game.id,format(row.startDate,'yyyy-MM-dd')]),
+      ...forecast.picks.map(p=>[p.entry.id,format(p.playOn,'yyyy-MM-dd')]),
+    ]);
+  },[tabMode,user?.uid,today,settings.weeklyHours,games,queuedGames,forecastEntries,remainingMonth,playTimeline]);
   const shelves = useLibraryShelves(user?.uid ?? 'local-user', gamesWithMetrics, today);
 
   const coachPlanning = useMemo<CoachPlanning>(() => ({
@@ -1850,7 +1899,16 @@ function GamingWorkspace() {
           )}
 
           {tabMode === 'buy-queue' && (
+            <>
+            {Object.keys(months).length > 0 && <div className="mb-4 flex flex-wrap gap-2 rounded-xl border border-violet-300/15 bg-violet-400/5 p-3 text-xs">
+              <span className="py-2 text-white/70">Monthly limits</span>
+              {Object.entries(months).sort().map(([month,limit])=>{
+                const spent = getSpendingByMonth(games.filter(g=>!g.acquiredFree))[month] ?? 0;
+                return <button key={month} onClick={()=>setCoach({})} className="rounded-lg bg-white/5 px-3 py-2 text-violet-200">{month} · ${spent.toFixed(2)} / ${limit}</button>;
+              })}
+            </div>}
             <BuyQueueTab
+              subscriptionGames={subscriptionGames} plannedPlayDates={plannedPlayDates}
               purchaseQueue={purchaseQueue}
               wishlistGames={games.filter(g => g.status === 'Wishlist')}
               allGames={games}
@@ -1864,10 +1922,15 @@ function GamingWorkspace() {
                 showToast('Added to Up Next', 'success');
               }}
             />
+            </>
           )}
 
           {tabMode === 'estimator' && (
             <TimelineEstimatorTab
+              userId={user?.uid ?? null} watchEntries={forecastEntries} remainingMonth={remainingMonth}
+              limits={{...Object.fromEntries(budgets.map(b=>[b.year,b.yearlyBudget])),...months}}
+              plusCount={purchaseQueue.watchEntries.length-forecastEntries.length}
+              onGoToBuyQueue={() => setTabMode('buy-queue')}
               todayKey={today}
               settings={settings}
               onSettingsChange={changeSettings}

@@ -1,0 +1,108 @@
+import { differenceInCalendarDays, parseISO, format } from 'date-fns';
+import type { SaleWindow } from './sale-windows';
+import { purchaseMatches, samePurchase } from './purchase';
+import type { PurchaseQueueEntry, Game } from './types';
+
+type Window = SaleWindow & { estimated: boolean };
+interface CalendarInputs {
+  today: string;
+  windows: Window[];
+  weeklyHours: number;
+  ownedHours: number;
+  typical: number;
+  budget: number | null;
+  limits?: Record<string, number>;
+  includeOptional: boolean;
+  entries: PurchaseQueueEntry[];
+  games: Game[];
+}
+
+function projectedPrice(entry: PurchaseQueueEntry, date: string) {
+  const current = entry.offerEndsOn && entry.offerEndsOn < date ? undefined : entry.currentPrice;
+  const target = entry.targetPrice ?? (entry.targetDiscountPercent && entry.msrpEstimate
+    ? Math.round(entry.msrpEstimate * (100 - entry.targetDiscountPercent)) / 100 : undefined);
+  if (target != null) return current != null && current < target ? current : target;
+  if (entry.targetDiscountPercent) return undefined;
+  return current ?? entry.msrpEstimate;
+}
+
+export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical, budget, limits = {}, includeOptional, entries, games }: CalendarInputs) {
+  const upcoming = windows.filter(w => w.end >= today).sort((a, b) => a.start.localeCompare(b.start));
+  const events = upcoming.filter((w, i) => !i || (w.start > today && w.start !== upcoming[i - 1].start)).slice(0, 5);
+  const hoursBetween = (from: string, to: string) =>
+    differenceInCalendarDays(parseISO(to), parseISO(from)) * weeklyHours / 7;
+  const preSaleHours = events.length && events[0].start > today ? hoursBetween(today, events[0].start) : 0;
+  let carry = Math.max(0, ownedHours - preSaleHours);
+  const purchased: PurchaseQueueEntry[] = [];
+  const candidates = entries.flatMap(entry => {
+    const optional = entry.intent === 'maybe' || !!entry.isMaybe || entry.purchaseDecision === 'potential';
+    if (entry.purchased || entry.intent === 'deferred' || entry.purchaseDecision === 'reconsider' ||
+        (optional && !includeOptional)) return [];
+    const matches = purchaseMatches(entry, games);
+    const match = matches[0];
+    if (matches.length > 1 || (match && match.status !== 'Wishlist')) return [];
+    const release = (entry.releaseDate ?? match?.releaseDate)?.slice(0, 10);
+    if (!release && (match?.releaseDateStatus === 'tba' || match?.releaseDateStatus === 'delayed' ||
+        (entry.currentPrice == null && match?.releaseDateStatus !== 'released'))) return [];
+    return [{ entry, optional, release, hours: match?.expectedHours || typical }];
+  }).sort((a, b) => Number(a.optional) - Number(b.optional) ||
+    (a.entry.buyByDate || '9999').localeCompare(b.entry.buyByDate || '9999') || a.entry.priority - b.entry.priority);
+
+  // Year and month limits apply across sales, including overlapping windows.
+  const spent: Record<string, number> = {};
+  for (const game of games) {
+    if (!game.datePurchased || game.status === 'Wishlist' || game.acquiredFree) continue;
+    for (const key of [game.datePurchased.slice(0,4),game.datePurchased.slice(0,7)]) {
+      spent[key] = (spent[key] ?? 0) + game.price;
+    }
+  }
+  let total = 0;
+  const rows = events.slice(0, -1).map((sale, index) => {
+    const next = events[index + 1];
+    const start = sale.start < today ? today : sale.start;
+    const required = hoursBetween(start, next.start);
+    const opening = carry;
+    const picks: { name: string; optional: boolean; price: number; hours: number; date: string }[] = [];
+    // Only buy on days when the title is out. Never fill a past gap retroactively.
+    let cursor = start;
+    let gap = 0;
+    let spend = 0;
+    const consume = (until: string) => {
+      const demand = hoursBetween(cursor, until);
+      gap += Math.max(0, demand - carry);
+      carry = Math.max(0, carry - demand);
+      cursor = until;
+    };
+    const dates = new Set([start]);
+    // A new monthly allowance can become available during the same sale.
+    const boundary = parseISO(start);
+    boundary.setMonth(boundary.getMonth()+1,1);
+    const newMonth = format(boundary,'yyyy-MM-dd');
+    if (newMonth <= sale.end && newMonth < next.start) dates.add(newMonth);
+    for (const { release } of candidates) {
+      if (release && release > start && release <= sale.end && release < next.start) dates.add(release);
+    }
+    for (const date of [...dates].sort()) {
+      consume(date);
+      for (const { entry, release, optional, hours } of candidates) {
+        if (carry + 1e-6 >= hoursBetween(date, next.start)) break;
+        if ((release && release > date) || (entry.buyByDate && entry.buyByDate < date) ||
+            purchased.some(p => p.id === entry.id || samePurchase(p, entry))) continue;
+        const cost = projectedPrice(entry, date);
+        if (cost == null || !Number.isFinite(cost) || cost < 0 ||
+            (budget != null && total + cost > budget + 1e-6)) continue;
+        const periods = [date.slice(0,4),date.slice(0,7)];
+        if (periods.some(key => limits[key] != null && (spent[key] ?? 0) + cost > limits[key] + 1e-6)) continue;
+        for (const key of periods) spent[key] = (spent[key] ?? 0) + cost;
+        picks.push({ name: entry.gameName, optional, price: cost, hours, date });
+        purchased.push(entry);
+        spend += cost;
+        total += cost;
+        carry += hours;
+      }
+    }
+    consume(next.start);
+    return { sale, next, required, opening, picks, spend, gap: gap < 1e-6 ? 0 : gap, carry };
+  });
+  return { rows, total, count: purchased.length, preSaleGap: Math.max(0, preSaleHours - ownedHours) };
+}
