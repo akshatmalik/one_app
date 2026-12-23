@@ -28,7 +28,7 @@ import { purchaseForecast } from './lib/purchase-forecast';
 import { forecastWindows, loadSaleWindows } from './lib/sale-windows';
 import { plusMatch } from './lib/buy-plan';
 import { ContinuePlaying } from './components/ContinuePlaying';
-import { buildPlaythroughTimeline } from './lib/timeline-estimator';
+import { buildPlaythroughTimeline, gameForecast } from './lib/timeline-estimator';
 import { format } from 'date-fns';
 import type { GameRecommendation } from './lib/types';
 import { AIChatTab } from './components/AIChatTab';
@@ -2265,6 +2265,7 @@ function GamingWorkspace() {
       {detailGame && (
         <GameBottomSheet
           game={detailGame}
+          forecast={gameForecast(detailGame, playTimeline, settings.weeklyHours, parseLocalDate(today), games)}
           onFinish={() => { void handleComplete(detailGame); setDetailGame(null); }}
           onAskCoach={() => setCoach({ gameId: detailGame.id })}
           onPlanPurchase={() => planPurchase(detailGame)}

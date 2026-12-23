@@ -1,6 +1,6 @@
 import { format, startOfWeek, subDays } from 'date-fns';
 import { getTotalHours, parseLocalDate, resolveQueuePrice } from './calculations';
-import { buildPlaythroughTimeline, getRemainingHours } from './timeline-estimator';
+import { buildPlaythroughTimeline, gameForecast, getRemainingHours } from './timeline-estimator';
 import type { Game, PurchaseQueueEntry } from './types';
 import type { TonightPick } from './tonight';
 import { findPurchaseGame } from './purchase';
@@ -32,6 +32,7 @@ export function coachSnapshot(
   const owned = games.filter(g => g.status !== 'Wishlist');
   const active = owned.filter(g => g.queuePosition != null && g.status !== 'Completed' && g.status !== 'Abandoned')
     .sort((a, b) => a.queuePosition! - b.queuePosition!);
+  const timeline = buildPlaythroughTimeline(focus ? active : active.slice(0, 10), weeklyHours, date, games);
   const recent = owned.map(game => {
     const logs = game.playLogs?.filter(l => l.date >= month && l.date <= today) ?? [];
     const hours = logs.reduce((s, l) => s + l.hours, 0);
@@ -67,6 +68,7 @@ export function coachSnapshot(
         .map(g => ({ name: g.name, genre: g.genre, rating: g.rating })),
     },
     focus: focus && {
+      forecast: gameForecast(focus, timeline, weeklyHours, date, games),
       name: focus.name, platform: focus.platform, genre: focus.genre, status: focus.status,
       hours: round(getTotalHours(focus)), rating: focus.rating || null,
       estimatedHoursLeft: focus.status === 'Completed' ? 0 : round(getRemainingHours(focus, games)),
@@ -87,8 +89,8 @@ export function coachSnapshot(
     week: plan?.entries.map(e => ({
       date: e.date, name: e.gameName, plannedHours: e.plannedHours, done: !!plan.entryState[entryKey(e)]?.done,
     })),
-    queue: buildPlaythroughTimeline(active.slice(0, 10), weeklyHours, date, games).map(row => ({
-      name: row.game.name, remainingHours: round(row.remainingHours), estimatedFinish: format(row.endDate, 'yyyy-MM-dd'),
+    queue: timeline.slice(0, 10).map(row => ({
+      name: row.game.name, remainingHours: round(row.remainingHours), estimatedFinish: row.remainingHours > 0 ? format(row.endDate, 'yyyy-MM-dd') : null,
     })),
     upcomingWishlist: games.filter(g => g.status === 'Wishlist' && g.releaseDate && g.releaseDate >= today)
       .sort((a, b) => a.releaseDate!.localeCompare(b.releaseDate!)).slice(0, 6)
@@ -113,7 +115,7 @@ export function coachQuestions({ view, focus, tonight: { minutes }, budget }: Co
       ? ['How does this game fit my tastes?', 'Compare this with similar games I already own.']
       : focus.status === 'Completed' || focus.status === 'Abandoned'
         ? ['Summarize my time with this game.', 'What should I try next based on this game?']
-        : [`Give me a spoiler-free ${minutes}-minute plan for this game.`, 'How does this fit into my weekly plan?'];
+        : [`Give me a spoiler-free ${minutes}-minute plan for this game.`, focus.forecast?.estimatedFinish ? 'When could I finish this game and what comes next?' : 'How does this fit into my weekly plan?'];
     if (focus.notes?.length) questions.unshift('Remind me where I stopped using only my notes. Give me one next step.');
     return questions;
   }

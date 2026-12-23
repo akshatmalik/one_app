@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Game } from '../lib/types';
-import { buildPlaythroughTimeline, addDays } from '../lib/timeline-estimator';
+import { buildPlaythroughTimeline, addDays, gameForecast } from '../lib/timeline-estimator';
 import { compareQueue, fullQueueOrder, parseSuggestion, shortestFirst } from '../lib/what-if';
 
 const game = (id: string, queuePosition: number, expectedHours: number): Game => ({
@@ -57,4 +57,22 @@ test('AI suggestions require a complete permutation and an explanation', () => {
   }
   assert.equal(parseSuggestion(JSON.stringify({ order: ids }), ids), null);
   assert.equal(parseSuggestion('bad response', ids), null);
+});
+
+test('game forecast includes queue wait, remaining hours and the next game’s earliest date', () => {
+  const queue = [games[0], games[1], { ...games[2], playNotBefore: '2026-02-10' }];
+  const rows = buildPlaythroughTimeline(queue, 7, today, queue);
+  const forecast = gameForecast(games[1], rows, 7, today, queue);
+  assert.equal(forecast?.estimatedStart, '2026-01-21');
+  assert.equal(forecast?.estimatedFinish, '2026-01-25');
+  assert.deepEqual(forecast?.next, { name: 'medium', start: '2026-02-10' });
+});
+
+test('standalone forecasts have no successor and never predict completion from exhausted hours', () => {
+  const solo = gameForecast(games[1], [], 7, today, games);
+  assert.equal(solo?.estimatedFinish, '2026-01-05');
+  assert.equal(solo?.queued, false);
+  assert.equal(solo?.next, null);
+  assert.equal(gameForecast({ ...games[1], hours: 5 }, [], 7, today, games)?.estimatedFinish, null);
+  assert.equal(gameForecast({ ...games[1], status: 'Wishlist' }, [], 7, today, games), null);
 });

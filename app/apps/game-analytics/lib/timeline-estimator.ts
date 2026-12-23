@@ -1,5 +1,5 @@
 import { Game, PurchaseQueueEntry } from './types';
-import { differenceInCalendarDays } from 'date-fns';
+import { differenceInCalendarDays, format } from 'date-fns';
 import { parseReleaseDate } from './release-date';
 import { getTotalHours } from './calculations';
 
@@ -94,6 +94,22 @@ export function buildPlaythroughTimeline(
     cursor = segEnd;
   }
   return segments;
+}
+
+/** Unqueued titles show a standalone estimate without changing the queue. */
+export function gameForecast(game: Game, timeline: TimelineSegment[], weeklyHours: number, today: Date, games: Game[]) {
+  if (['Completed', 'Abandoned', 'Wishlist'].includes(game.status)) return null;
+  const index = timeline.findIndex(row => row.game.id === game.id);
+  const row = index >= 0 ? timeline[index] : buildPlaythroughTimeline([game], weeklyHours, today, games)[0];
+  const next = index >= 0 ? timeline[index + 1] : undefined;
+  return {
+    queued: index >= 0,
+    weeklyHours,
+    estimatedStart: format(row.startDate, 'yyyy-MM-dd'),
+    estimatedFinish: row.remainingHours > 0 ? format(row.endDate, 'yyyy-MM-dd') : null,
+    inferredLength: row.isEstimatedLength,
+    next: next ? { name: next.game.name, start: format(next.startDate, 'yyyy-MM-dd') } : null,
+  };
 }
 
 export type GapSeverity = 'short' | 'medium' | 'long' | 'open-ended';

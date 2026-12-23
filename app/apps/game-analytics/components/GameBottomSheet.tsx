@@ -1,5 +1,7 @@
 'use client';
 
+import { format, parseISO } from 'date-fns';
+import type { gameForecast } from '../lib/timeline-estimator';
 import { playHistory } from '../lib/continue-playing';
 import { formatSessionDuration } from '../lib/session-duration';
 import { ratingLabel } from '../lib/ratings';
@@ -34,6 +36,7 @@ import clsx from 'clsx';
 
 interface GameBottomSheetProps {
   game: GameWithMetrics;
+  forecast: ReturnType<typeof gameForecast>;
   allGames: Game[];
   onClose: () => void;
   onEdit: () => void;
@@ -65,6 +68,7 @@ function getValueColor(rating: string): string {
 
 export function GameBottomSheet({
   game,
+  forecast,
   allGames,
   onClose,
   onEdit,
@@ -288,6 +292,15 @@ export function GameBottomSheet({
             ) : (
               <>
                 <p>{history.progress}</p>
+                {forecast && (forecast.estimatedFinish ? (
+                  <div className="mt-2 space-y-1 border-l-2 border-cyan-300/50 pl-2">
+                    <p className="font-medium text-cyan-100">Est. finish {format(parseISO(forecast.estimatedFinish), 'MMM d, yyyy')} · {forecast.weeklyHours}h/week</p>
+                    <p>{forecast.queued ? 'Queue' : 'If played solo'} from {format(parseISO(forecast.estimatedStart), 'MMM d, yyyy')}{forecast.inferredLength && ' · estimated length'}</p>
+                    {forecast.next && <p className="break-words">Next · {forecast.next.name} from {format(parseISO(forecast.next.start), 'MMM d, yyyy')}</p>}
+                  </div>
+                ) : (
+                  <button onClick={onEdit} className="min-h-11 text-left text-cyan-200">Past the estimated length? Update hours</button>
+                ))}
                 {history.recent && <p className="mt-1">{history.recent}{history.sessions > 0 && ` · ${formatSessionDuration(history.average)} average`}</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {onStartTimer && <button disabled={isTimerActive} onClick={() => { onStartTimer(); onClose(); }}

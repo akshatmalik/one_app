@@ -46,7 +46,7 @@ export function TodayPlan({ snapshot, onSelect }: Props) {
     {
       label: 'Next finish', icon: Flag, color: 'text-violet-300', view: 'estimator',
       title: queue[0]?.name ?? 'Build a play queue',
-      detail: queue[0] ? `Around ${shortDate(queue[0].estimatedFinish)} · ${formatHours(queue[0].remainingHours)} left` : 'Preview finish dates',
+      detail: queue[0]?.estimatedFinish ? `Around ${shortDate(queue[0].estimatedFinish)} · ${formatHours(queue[0].remainingHours)} left` : queue[0] ? 'Estimated length reached' : 'Preview finish dates',
       tip: brief?.queue,
     },
     {
