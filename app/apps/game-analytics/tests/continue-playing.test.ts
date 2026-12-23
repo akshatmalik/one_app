@@ -31,3 +31,13 @@ test('automatic history uses the last same-day session and excludes future logs'
   assert.equal(history.average, 1);
   assert.equal(history.progress, '2h played · ~2h left');
 });
+
+test('Continue Playing fills all three slots from eligible games and restores a deferred title on its date', () => {
+  const library = [
+    game('deferred', { startDate: today, playNotBefore: '2026-12-23' }),
+    game('ready', { startDate: '2026-12-21', playNotBefore: today }),
+    game('other'), game('third'),
+  ];
+  assert.deepEqual(recentPlaying(library, today).map(row => row.game.id), ['ready', 'other', 'third']);
+  assert.equal(recentPlaying(library, '2026-12-23')[0].game.id, 'deferred');
+});

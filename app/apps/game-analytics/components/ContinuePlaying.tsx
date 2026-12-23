@@ -23,9 +23,9 @@ export function ContinuePlaying({
   return (
     <section className="min-w-0" aria-label="Continue Playing">
       <h3 className="mb-2 text-sm font-semibold text-white/90">Continue Playing</h3>
-      <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1">
+      <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain pb-1">
         {recent.map(({ game, recent, progress }) => (
-          <article key={game.id} className="min-w-[min(85%,17rem)] flex-1 snap-start rounded-xl border border-white/10 bg-white/[0.035] p-3">
+          <article key={game.id} className="min-w-[86%] flex-1 snap-start only:min-w-0 sm:min-w-[17rem] lg:min-w-0 rounded-xl border border-white/10 bg-white/[0.035] p-3">
             <button onClick={() => onOpenGame(game)} aria-label={`Open ${game.name}`} className="flex w-full items-center gap-3 text-left">
               {game.thumbnail ? (
                 <Image unoptimized src={game.thumbnail} alt="" width={48} height={48} className="size-12 shrink-0 rounded-lg object-cover" />
@@ -40,16 +40,16 @@ export function ContinuePlaying({
             </button>
             <div className="mt-2 flex flex-wrap gap-1 text-xs font-medium">
               <button aria-label={`Start timer for ${game.name}`} onClick={() => onStartTimer(game)} disabled={timerActive}
-                className="flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg bg-indigo-500/20 px-2 text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-50">
+                className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg bg-indigo-500/20 px-2 text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-50">
                 <Play size={13} /> Timer
               </button>
               <button aria-label={`Log time for ${game.name}`} onClick={() => onLog(game)}
-                className="flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg bg-white/5 px-2 text-white/80 hover:bg-white/10">
+                className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg bg-white/5 px-2 text-white/80 hover:bg-white/10">
                 <Clock size={13} /> Log
               </button>
               {onFinish && (
                 <button aria-label={`Finish ${game.name}`} onClick={() => onFinish(game)}
-                  className="flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg bg-white/5 px-2 text-white/80 hover:bg-white/10">
+                  className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg bg-white/5 px-2 text-white/80 hover:bg-white/10">
                   <Trophy size={13} /> Finish
                 </button>
               )}

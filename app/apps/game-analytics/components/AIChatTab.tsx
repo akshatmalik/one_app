@@ -115,7 +115,9 @@ export function AIChatTab({ planning, allGames, executors, tools, onBack, minimi
   };
 
   const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.nativeEvent.isComposing || e.key !== 'Enter' || e.shiftKey) return;
+    // Keep the phone keyboard's Return key available for multiline instructions.
+    if (e.ctrlKey || e.metaKey || !window.matchMedia('(pointer: coarse)').matches) {
       e.preventDefault();
       handleSend();
     }
@@ -129,7 +131,7 @@ export function AIChatTab({ planning, allGames, executors, tools, onBack, minimi
       ref={dialog} onCancel={e=>{e.preventDefault(); close();}} aria-label="OneApp Assistant"
       className="m-auto h-[100dvh] max-h-[100dvh] w-full max-w-3xl bg-[#0e0e18] p-0 text-white shadow-xl backdrop:bg-black/75 backdrop:backdrop-blur-sm sm:max-h-[90dvh] sm:rounded-2xl sm:border sm:border-white/10"
     >
-      <div className="flex h-full flex-col">
+      <div className="flex h-full flex-col pt-[env(safe-area-inset-top)]">
       {/* Header */}
       <div className="flex shrink-0 items-center gap-2 px-3 py-2 border-b border-white/10 bg-gradient-to-r from-purple-500/10 to-pink-500/10">
           <button
@@ -150,7 +152,7 @@ export function AIChatTab({ planning, allGames, executors, tools, onBack, minimi
       </div>
       <div className="flex shrink-0 gap-1 border-b border-white/10 p-2 text-sm">
         {(['Chat','Paste plan','History'] as const).map(tab=><button key={tab} disabled={!!pending && tab !== 'Chat'} aria-pressed={mode===tab} onClick={()=>setMode(tab)}
-          className="min-h-10 flex-1 rounded-lg text-white/65 aria-pressed:bg-violet-400/15 aria-pressed:text-violet-200">{tab}</button>)}
+          className="min-h-11 flex-1 rounded-lg text-white/65 aria-pressed:bg-violet-400/15 aria-pressed:text-violet-200">{tab}</button>)}
       </div>
       {warning && <p role="status" className="px-3 text-xs text-amber-200">{warning}</p>}
       <div hidden={mode!=='Paste plan'} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-12">
@@ -284,7 +286,7 @@ export function AIChatTab({ planning, allGames, executors, tools, onBack, minimi
       </div>
 
       {/* Input Area */}
-      <div className="px-4 pb-6 pt-3 border-t border-white/10 bg-[#0a0a0a]">
+      <div className="px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 border-t border-white/10 bg-[#0a0a0a]">
         <div className="flex gap-3 items-end">
           <textarea
             ref={inputRef}
@@ -300,12 +302,12 @@ export function AIChatTab({ planning, allGames, executors, tools, onBack, minimi
           <button
             onClick={handleSend}
             aria-label="Send message" disabled={!input.trim() || isLoading || !!pending}
-            className="px-6 py-4 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 disabled:from-gray-600 disabled:to-gray-600 disabled:cursor-not-allowed text-white rounded-2xl transition-all font-medium flex items-center gap-2 shadow-lg disabled:shadow-none"
+            className="px-4 py-4 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 disabled:from-gray-600 disabled:to-gray-600 disabled:cursor-not-allowed text-white rounded-2xl transition-all font-medium flex items-center gap-2 shadow-lg disabled:shadow-none"
           >
             <Send size={20} />
           </button>
         </div>
-        <p className="text-xs text-white/30 mt-3 text-center">
+        <p className="text-xs text-white/60 mt-2 text-center">
           {pending ? 'Review or cancel the suggested changes to keep chatting.' : 'Only confirmed changes are saved.'}
         </p>
       </div>

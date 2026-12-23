@@ -25,7 +25,7 @@ export function playHistory(game: GameWithMetrics, today: string) {
 }
 
 export function recentPlaying(games: GameWithMetrics[], today: string) {
-  return games.filter(g => g.status === 'In Progress')
+  return games.filter(g => g.status === 'In Progress' && (!g.playNotBefore || g.playNotBefore <= today))
     .map(game => ({ game, ...playHistory(game, today) }))
     .sort((a, b) => b.date.localeCompare(a.date) || b.game.updatedAt.localeCompare(a.game.updatedAt))
     .slice(0, 3);

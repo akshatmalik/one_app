@@ -6,7 +6,7 @@ import { playHistory } from '../lib/continue-playing';
 import { formatSessionDuration } from '../lib/session-duration';
 import { ratingLabel } from '../lib/ratings';
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { Clock, ShoppingCart, ChevronDown, ChevronUp, ListPlus, Check, Heart, Edit3, Trash2, Trophy, Sparkles, Zap, MessageCircle, ArrowLeftRight, Share2, Play } from 'lucide-react';
+import { MoreHorizontal, Clock, ShoppingCart, ChevronDown, ChevronUp, ListPlus, Check, Heart, Edit3, Trash2, Trophy, Sparkles, Zap, MessageCircle, ArrowLeftRight, Share2, Play } from 'lucide-react';
 import { Game } from '../lib/types';
 import { GameWithMetrics } from '../hooks/useAnalytics';
 import {
@@ -85,6 +85,7 @@ export function GameBottomSheet({
   onStartTimer,
   onFinish,
 }: GameBottomSheetProps) {
+  const [moreActions, setMoreActions] = useState(false);
   const [showAwards, setShowAwards] = useState(false);
   const [showJourney, setShowJourney] = useState(false);
   const [showRecords, setShowRecords] = useState(false);
@@ -202,7 +203,7 @@ export function GameBottomSheet({
         </div>
 
         {/* Scrollable content */}
-        <div className="overflow-y-auto flex-1 min-h-0 pb-24 overscroll-contain">
+        <div className="overflow-y-auto flex-1 min-h-0 pb-4 overscroll-contain">
           {/* Hero */}
           <div className="relative">
             {game.thumbnail ? (
@@ -793,81 +794,39 @@ export function GameBottomSheet({
           </div>
         </div>
 
-        {/* Sticky Actions Bar */}
-        <div className="absolute bottom-0 left-0 right-0 bg-[#0e0e16]/95 backdrop-blur-md border-t border-white/5 p-3 flex items-center gap-1.5 sm:gap-2">
-          {game.status === 'Wishlist' ? (
-            <button onClick={onPlanPurchase} className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-500/15 px-2 py-2.5 text-xs font-medium text-emerald-300">
-              <ShoppingCart size={14} /> {inBuyQueue ? 'View Buy Queue' : 'Plan purchase'}
+        <div role="group" aria-label="Game actions"
+          className="flex shrink-0 flex-col-reverse gap-1 border-t border-white/10 bg-[#0e0e16] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-xs
+            [&_button]:flex [&_button]:min-h-11 [&_button]:min-w-0 [&_button]:flex-1 [&_button]:flex-col [&_button]:items-center [&_button]:justify-center
+            [&_button]:gap-1 [&_button]:rounded-lg [&_button]:bg-white/5 [&_button]:py-1.5 [&_button]:active:bg-white/15">
+          <div className="flex gap-1">
+            {wishlist ? (
+              <button onClick={onPlanPurchase} className="text-emerald-200">
+                <ShoppingCart size={16} /> {inBuyQueue ? 'Buy Queue' : 'Plan buy'}
+              </button>
+            ) : (
+              <>
+                <button onClick={() => onLogTime()} className="text-cyan-200"><Clock size={16} /> Log time</button>
+                <button onClick={onToggleQueue} aria-pressed={isInQueue}
+                  aria-label={isInQueue ? 'Remove from Up Next' : 'Add to Up Next'} className="aria-pressed:text-indigo-200">
+                  {isInQueue ? <Check size={16} /> : <ListPlus size={16} />} {isInQueue ? 'Queued' : 'Up Next'}
+                </button>
+              </>
+            )}
+            <button onClick={onEdit}><Edit3 size={16} /> Edit</button>
+            <button aria-expanded={moreActions} aria-controls="extra-game-actions" onClick={() => setMoreActions(open => !open)}>
+              {moreActions ? <ChevronUp size={16} /> : <MoreHorizontal size={16} />} {moreActions ? 'Less' : 'More'}
             </button>
-          ) : (
-          <>
-          <button
-            aria-label="Log Time"
-            onClick={() => onLogTime()}
-            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 bg-blue-600/20 active:bg-blue-600/30 text-blue-400 rounded-lg text-xs font-medium transition-all"
-          >
-            <Clock size={14} /> <span className="hidden md:inline">Log Time</span>
-          </button>
-          <button
-            onClick={onOpenReviewChat}
-            aria-label="Review"
-            className={
-              game.reviewMessages && game.reviewMessages.length > 0
-                ? 'px-3 py-2.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 bg-purple-500/20 text-purple-400 active:bg-purple-500/30'
-                : 'px-3 py-2.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 bg-white/5 text-white/50 active:bg-white/10'
-            }
-          >
-            <MessageCircle size={14} />
-            <span className="hidden md:inline">Review</span>
-          </button>
-          <button
-            aria-label={isInQueue ? 'Remove from Up Next' : 'Add to Up Next'}
-            onClick={onToggleQueue}
-            className={clsx(
-              'px-3 py-2.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5',
-              isInQueue
-                ? 'bg-purple-500/20 text-purple-400 active:bg-purple-500/30'
-                : 'bg-white/5 text-white/50 active:bg-white/10'
-            )}
-          >
-            {isInQueue ? <Check size={14} /> : <ListPlus size={14} />}
-            <span className="hidden md:inline">{isInQueue ? 'Queued' : 'Queue'}</span>
-          </button>
-          </>
-          )}
-          <button
-            aria-label="Toggle special"
-            onClick={onToggleSpecial}
-            className={clsx(
-              'p-2.5 rounded-lg transition-all',
-              game.isSpecial
-                ? 'bg-amber-500/20 text-amber-400 active:bg-amber-500/30'
-                : 'bg-white/5 text-white/50 active:bg-white/10'
-            )}
-          >
-            <Heart size={14} className={game.isSpecial ? 'fill-amber-400' : ''} />
-          </button>
-          <button
-            onClick={onCompare}
-            className="p-2.5 bg-white/5 active:bg-purple-500/10 text-white/50 active:text-purple-400 rounded-lg transition-all"
-            title="Compare with another game"
-          >
-            <ArrowLeftRight size={14} />
-          </button>
-          <button
-            aria-label="Edit game"
-            onClick={onEdit}
-            className="px-3 py-2.5 bg-white/5 active:bg-white/10 text-white/50 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5"
-          >
-            <Edit3 size={14} /> <span className="hidden md:inline">Edit</span>
-          </button>
-          <button
-            aria-label="Delete game"
-            onClick={onDelete}
-            className="p-2.5 bg-white/5 active:bg-red-500/10 text-white/30 active:text-red-400 rounded-lg transition-all"
-          >
-            <Trash2 size={14} />
-          </button>
+          </div>
+          <div id="extra-game-actions" hidden={!moreActions}>
+            <div className="flex gap-1">
+              {!wishlist && <button onClick={onOpenReviewChat}><MessageCircle size={16} /> Review</button>}
+              <button onClick={onToggleSpecial} aria-pressed={!!game.isSpecial} className="aria-pressed:text-amber-300">
+                <Heart size={16} className={game.isSpecial ? 'fill-current' : ''} /> Special
+              </button>
+              <button onClick={onCompare}><ArrowLeftRight size={16} /> Compare</button>
+              <button onClick={onDelete} className="text-red-300"><Trash2 size={16} /> Delete</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
