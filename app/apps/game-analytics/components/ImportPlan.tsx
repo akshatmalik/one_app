@@ -38,6 +38,9 @@ async function apply(change: Change, props: Props): Promise<Undo | undefined> {
       tools.setMonth(change.period, change.amount);
       return () => tools.setMonth(change.period, previous);
     }
+    case 'unqueue':
+      await executors.removeFromQueue(change.id);
+      return;
     case 'queue':
       await tools.setOrder(change.ids);
       return;
@@ -83,6 +86,7 @@ export function ImportPlan(props: Props) {
   async function preview() {
     setBusy(true);
     setReport([]);
+    setProposal([]);
     setQuestions([]);
     setSkip([]);
     setUndo([]);
@@ -131,7 +135,7 @@ export function ImportPlan(props: Props) {
   const stale = source !== version;
   return <section className="space-y-3 py-2 text-sm">
     <h3 className="text-base font-semibold">Paste a chat or plan</h3>
-    <p className="text-xs leading-relaxed text-white/65">Paste decisions about your queue, budgets or playtime. To track an offer for a game in Buy Queue, include the current store price and expiry date. Review sends this text and your saved preferences to AI. Remove sensitive details first.</p>
+    <p className="text-xs leading-relaxed text-white/65">Paste decisions about your queue, budgets or playtime, including actual finish dates. To track an offer for a game in Buy Queue, include the current store price and expiry date. Review sends this text and your saved preferences to AI. Remove sensitive details first.</p>
     <textarea aria-label="Conversation or instructions" value={text} disabled={busy} rows={proposal.length ? 3 : 7}
       placeholder="Wait for 40% off Ocean Trail. Set a $60 budget for February 2027. Put Night Ferry first."
       onChange={e=>{setText(e.target.value); setProposal([]); setQuestions([]); setReport([]);}}
@@ -143,8 +147,15 @@ export function ImportPlan(props: Props) {
     {questions.map((q,i)=><p key={i} className="break-words text-amber-200">Check · {q}</p>)}
     {!!proposal.length && <>
       <p className="text-xs text-white/60">Edit the text to revise. Monthly limits, sale dates and pace are saved on this device. Purchases update planning records only.</p>
-      {proposal.map(({title},i)=><label key={i} className="flex items-center gap-3 rounded-xl bg-white/5 p-3">
-        <input type="checkbox" disabled={busy} className="size-5 shrink-0" checked={!skip.includes(i)}
+      {proposal.length > 1 && <div className="flex items-center justify-between gap-2 text-xs">
+        <span role="status">{selected.length} of {proposal.length} selected</span>
+        <button type="button" disabled={busy} className="min-h-11 px-2 font-medium text-violet-200"
+          onClick={() => setSkip(selected.length ? proposal.map((_, i) => i) : [])}>
+          {selected.length ? 'Deselect all' : 'Select all'}
+        </button>
+      </div>}
+      {proposal.map(({title},i)=><label key={i} className="flex min-h-11 items-center gap-3 rounded-xl bg-white/5 p-3 has-[:checked]:bg-violet-400/10">
+        <input type="checkbox" disabled={busy} className="size-5 shrink-0 accent-violet-400" checked={!skip.includes(i)}
           onChange={()=>setSkip(prev=>prev.includes(i)?prev.filter(n=>n!==i):[...prev,i])} />
         <span className="min-w-0 break-words">{title}</span>
       </label>)}

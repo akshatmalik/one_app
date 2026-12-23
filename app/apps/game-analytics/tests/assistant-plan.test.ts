@@ -88,3 +88,25 @@ test('earliest play date only changes the queued game’s scheduling field', () 
     assert.equal(request(date).questions.length, 1);
   }
 });
+
+test('Up Next removal resolves a single queued title without touching Library', () => {
+  const action = {kind:'unqueue',name:' first ',id:'b',status:'Abandoned'};
+  assert.deepEqual(parse([action]).proposals[0].change, {kind:'unqueue', id:'a'});
+  assert.equal(parse([action], [{...a,queuePosition:undefined}]).proposals.length, 0);
+  assert.equal(parse([action], [a,{...a,id:'other'}]).proposals.length, 0);
+  const mixed = parse([action, {kind:'queue',names:['Second']}, {kind:'pace',hours:5}]);
+  assert.deepEqual(mixed.proposals.map(item => item.change.kind), ['pace']);
+  assert.equal(mixed.questions.length, 1);
+});
+
+test('actual completion dates support corrections and reject impossible or conflicting changes', () => {
+  const action = {kind:'game',name:a.name,finishedOn:'2026-12-19'};
+  const completed: Game = {...a,status:'Completed',startDate:'2026-12-15',endDate:today};
+  assert.deepEqual(parse([action],[completed]).proposals[0].change,
+    {kind:'game',id:a.id,fields:{status:'Completed',endDate:'2026-12-19'}});
+  assert.equal(parse([action]).proposals.length, 1);
+  for (const patch of [{status:'Abandoned'}, {finishedOn:'2026-12-14'}, {finishedOn:'2026-12-23'}, {finishedOn:'2026-02-30'}]) {
+    assert.equal(parse([{...action,...patch}],[completed]).proposals.length, 0);
+  }
+  assert.equal(parse([action], [{...a,status:'Wishlist'}]).proposals.length, 0);
+});
