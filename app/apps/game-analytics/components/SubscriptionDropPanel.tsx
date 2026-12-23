@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { Game, GameRecommendation, SubscriptionTier } from '../lib/types';
 import { useSubscriptionGames } from '../hooks/useSubscriptionGames';
-import { monthLabel, monthlyClaimDeadline, latestAvailableMonth } from '../lib/subscription-settings';
+import { currentPlusDrop, plusDeadline } from '../lib/buy-plan';
+import { formatReleaseDate } from '../lib/release-date';
+import { monthLabel, latestAvailableMonth } from '../lib/subscription-settings';
 import clsx from 'clsx';
 
 interface SubscriptionDropPanelProps {
@@ -36,7 +38,7 @@ function backfillLabel(months: number): string {
   return `last ${years} ${years === 1 ? 'yr' : 'yrs'}`;
 }
 
-type SortMode = 'match' | 'metacritic' | 'newest';
+type SortMode = 'deadline' | 'match' | 'metacritic' | 'newest';
 type BucketFilter = 'all' | 'monthly' | 'catalog';
 
 export function SubscriptionDropPanel({ purchaseQueue, games, userId, onAddGame, onAddToQueue, onUpdateGame }: SubscriptionDropPanelProps) {
@@ -46,10 +48,11 @@ export function SubscriptionDropPanel({ purchaseQueue, games, userId, onAddGame,
   const [backfillMonths, setBackfillMonths] = useState(6);
   const [showDismissed, setShowDismissed] = useState(false);
   const [showSources, setShowSources] = useState(false);
-  const [sortMode, setSortMode] = useState<SortMode>('match');
+  const [sortMode, setSortMode] = useState<SortMode>('deadline');
   const [bucketFilter, setBucketFilter] = useState<BucketFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const [adding, setAdding] = useState(false);
   const syncing = sub.progress.active;
   const latestMonth = latestAvailableMonth();
 
@@ -62,7 +65,7 @@ export function SubscriptionDropPanel({ purchaseQueue, games, userId, onAddGame,
   const buyMap = useMemo(() => {
     const m = new Map<string, { id: string; price: number }>();
     for (const e of buyEntries) {
-      if (e.purchased) continue;
+      if (e.purchased || (e.platform && !/^(PS[45]|PlayStation)/i.test(e.platform))) continue;
       m.set(e.gameName.toLowerCase(), { id: e.id, price: e.targetPrice ?? e.currentPrice ?? e.msrpEstimate ?? 0 });
     }
     return m;
@@ -72,6 +75,7 @@ export function SubscriptionDropPanel({ purchaseQueue, games, userId, onAddGame,
     [games],
   );
   const overlapFor = (rec: GameRecommendation) => {
+    if (!currentPlusDrop(rec)) return { buyId: undefined, onList: false };
     const name = rec.gameName.toLowerCase();
     const buy = buyMap.get(name);
     return { buyId: buy?.id, onList: !!buy || wishlistSet.has(name) };
@@ -102,21 +106,27 @@ export function SubscriptionDropPanel({ purchaseQueue, games, userId, onAddGame,
     if (bucketFilter === 'catalog') list = list.filter(r => r.subscriptionBucket !== 'monthly');
     if (search) list = list.filter(matchesSearch);
     const sorted = [...list];
+    if (sortMode === 'deadline') sorted.sort((a, b) =>
+      (plusDeadline(a) ?? '9999').localeCompare(plusDeadline(b) ?? '9999') ||
+      Number(overlapFor(b).onList) - Number(overlapFor(a).onList) ||
+      (b.catalogMonth ?? '').localeCompare(a.catalogMonth ?? ''));
     if (sortMode === 'match') sorted.sort((a, b) => (b.hypeScore || 0) - (a.hypeScore || 0));
     if (sortMode === 'metacritic') sorted.sort((a, b) => (b.metacritic || 0) - (a.metacritic || 0));
     if (sortMode === 'newest') sorted.sort((a, b) => (b.catalogMonth || '').localeCompare(a.catalogMonth || ''));
     return sorted;
-  }, [sub.available, sub.pickOfMonth, bucketFilter, sortMode, search]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sub.available, sub.pickOfMonth, bucketFilter, sortMode, search, buyMap, wishlistSet, latestMonth]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickOfMonthMatches = !sub.pickOfMonth || matchesSearch(sub.pickOfMonth);
   const filteredSaved = useMemo(() => sub.saved.filter(matchesSearch), [sub.saved, search]); // eslint-disable-line react-hooks/exhaustive-deps
   const filteredDismissed = useMemo(() => sub.dismissed.filter(matchesSearch), [sub.dismissed, search]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const claimByFor = (rec: GameRecommendation): string | undefined => {
-    if (rec.subscriptionBucket !== 'monthly' || rec.catalogMonth !== latestMonth) return undefined;
-    const d = monthlyClaimDeadline(rec.catalogMonth);
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const monthly = sub.monthlyAvailable.filter(rec => plusDeadline(rec));
+  const claimByFor = (rec: GameRecommendation) => {
+    const date = plusDeadline(rec);
+    return date ? formatReleaseDate(date) : undefined;
   };
+  const unowned = monthly.filter(rec => !games.some(game =>
+    game.name.trim().toLowerCase() === rec.gameName.trim().toLowerCase()));
 
   // ── Not configured yet — intro / enable ──────────────────────────────────
   if (!sub.enabled) {
@@ -204,6 +214,14 @@ export function SubscriptionDropPanel({ purchaseQueue, games, userId, onAddGame,
             </button>
           ))}
         </div>
+
+        {monthly.length > 0 && (
+          <div className="rounded-xl border border-indigo-300/20 bg-indigo-400/10 p-3 text-xs text-indigo-100">
+            <strong className="flex items-center gap-2"><Clock size={14} /> Claim by {claimByFor(monthly[0])} · estimated</strong>
+            <p className="mt-1">{monthly.map(r => r.gameName).join(' · ')}</p>
+            <p className="mt-1 text-white/60">Claim in PlayStation Store first. Adding here only updates your tracker.</p>
+          </div>
+        )}
 
         {/* #2 — ROI meter */}
         {sub.claimedValue.count > 0 && (
@@ -330,10 +348,10 @@ export function SubscriptionDropPanel({ purchaseQueue, games, userId, onAddGame,
         <div className="bg-amber-500/[0.08] border border-amber-500/20 rounded-xl p-3 space-y-2">
           <div className="flex items-center gap-2 text-sm text-amber-200 font-medium">
             <ShoppingCart size={15} className="text-amber-400" />
-            Don&apos;t buy these — they&apos;re free right now
+            Check PS Plus before buying
           </div>
           <p className="text-[11px] text-amber-200/70">
-            {overlaps.length} {overlaps.length === 1 ? 'game' : 'games'} on your buy/wishlist are free on PS Plus
+            {overlaps.length} {overlaps.length === 1 ? 'game' : 'games'} on your buy/wishlist match the current PS Plus drop
             {overlapSavings > 0 && <> — could save ~${Math.round(overlapSavings)}</>}.
           </p>
           <div className="flex flex-wrap gap-1.5">
@@ -440,15 +458,20 @@ export function SubscriptionDropPanel({ purchaseQueue, games, userId, onAddGame,
           </div>
           <select value={sortMode} onChange={(e) => setSortMode(e.target.value as SortMode)}
             className="bg-white/5 border border-white/10 rounded-lg text-[11px] text-white/70 px-2 py-1.5 outline-none [color-scheme:dark]">
+            <option value="deadline">Claim deadline</option>
             <option value="match">Best match</option>
             <option value="metacritic">Metacritic</option>
             <option value="newest">Newest</option>
           </select>
           <div className="flex-1" />
-          {sub.monthlyAvailable.length > 0 && (
-            <button onClick={sub.claimAllMonthly}
+          {unowned.length > 0 && (
+            <button disabled={adding} onClick={async () => {
+              setAdding(true);
+              try { for (const rec of unowned) await sub.addToUpNext(rec); }
+              finally { setAdding(false); }
+            }}
               className="flex items-center gap-1 text-[10px] text-indigo-300/80 hover:text-indigo-200 bg-indigo-500/10 rounded-lg px-2.5 py-1.5 transition-colors">
-              <ListPlus size={11} /> Claim all monthly
+              <ListPlus size={11} /> Add current monthly games to Up Next
             </button>
           )}
         </div>
@@ -601,7 +624,7 @@ function SubscriptionGameCard({
         {overlap?.onList && (
           <div className="flex items-center justify-between gap-2 bg-amber-500/10 rounded-lg px-2.5 py-1.5">
             <span className="flex items-center gap-1.5 text-[11px] text-amber-200 font-medium">
-              <ShoppingCart size={11} /> Free now — don&apos;t buy it
+              <ShoppingCart size={11} /> Check PS Plus before buying
             </span>
             {overlap.buyId && onRemoveFromBuy && (
               <button onClick={() => onRemoveFromBuy(overlap.buyId!)}
@@ -621,6 +644,7 @@ function SubscriptionGameCard({
           ) : (
             <span className="text-[11px] text-emerald-300/70">Free on PS Plus</span>
           )}
+          {rec.subscriptionBucket === 'monthly' && !claimBy && <span className="text-amber-300">Past drop · previously claimed games only</span>}
           {/* #7 claim-by */}
           {claimBy && (
             <span className="flex items-center gap-1 text-[11px] text-amber-300/80">

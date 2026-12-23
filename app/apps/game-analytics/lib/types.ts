@@ -328,6 +328,7 @@ export interface ErrorLogEntry {
 //   committed = counts toward the budget plan ("watching")
 //   maybe     = soft interest, excluded from budget totals
 //   deferred  = want it, but waiting for a discount/later — excluded from budget, home for deal alerts
+export type PurchaseDecision = 'now' | 'sale' | 'discount' | 'deadline' | 'potential' | 'reconsider';
 export type PurchaseIntent = 'committed' | 'maybe' | 'deferred';
 
 export interface PriceObservation {
@@ -352,6 +353,10 @@ export interface PurchaseQueueEntry {
   rawgRating?: number;
 
   // Purchase intent
+  purchaseDecision?: PurchaseDecision;
+  targetDiscountPercent?: number | null; // Percentage points. Null clears a prior percentage on a dollar edit.
+  buyByDate?: string;
+  offerEndsOn?: string;
   isDayOneBuy: boolean;       // Buy immediately on release / right now
   targetPrice?: number;       // "Buy it when it drops to $X"
   currentPrice?: number;      // Manually entered from PS Store / wherever

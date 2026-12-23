@@ -16,7 +16,9 @@ import {
   useSortable,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Game, BudgetSettings, PurchaseQueueEntry } from '../lib/types';
+import { decisionFor, decisionLabels, decisions, plusDeadline, plusMatch } from '../lib/buy-plan';
+import { formatReleaseDate } from '../lib/release-date';
+import { Game, GameRecommendation, BudgetSettings, PurchaseQueueEntry } from '../lib/types';
 import { completePurchase, findPurchaseGame, localPurchaseDate, type PurchaseActions } from '../lib/purchase';
 import type { usePurchaseQueue } from '../hooks/usePurchaseQueue';
 import { AddToBuyQueueModal } from './AddToBuyQueueModal';
@@ -38,6 +40,8 @@ type PriceMode = 'full' | 'deal' | 'model';
 
 interface Props extends Pick<PurchaseActions, 'onAddGame' | 'onUpdateGame'> {
   purchaseQueue: ReturnType<typeof usePurchaseQueue>;
+  subscriptionGames?: GameRecommendation[];
+  plannedPlayDates?: Record<string, string>;
   wishlistGames: Game[];
   allGames: Game[];
   budgets: BudgetSettings[];
@@ -66,32 +70,28 @@ function formatMoney(n: number): string {
   return `$${n.toFixed(0)}`;
 }
 
-export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, yearSpent, onGoToBudget, onAddGame, onUpdateGame, onAddToPlayQueue }: Props) {
+export function BuyQueueTab({ subscriptionGames = [], plannedPlayDates = {}, purchaseQueue, wishlistGames, allGames, budgets, yearSpent, onGoToBudget, onAddGame, onUpdateGame, onAddToPlayQueue }: Props) {
   const {
     entries,
     pendingLinks,
     purchaseOnce,
     activeEntries,
-    availableEntries,
-    upcomingEntries,
+    watchEntries,
     maybeEntries,
     deferredEntries,
     purchasedEntries,
     loading,
     plannedSpend,
-    maybeSpend,
     releasingSoon,
     addEntry,
     updateEntry,
     deleteEntry,
     markPurchased,
-    setIntent,
     reorderEntries,
   } = purchaseQueue;
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [showStats, setShowStats] = useState(false);
-  const [showLater, setShowLater] = useState(false);
   const [showBought, setShowBought] = useState(false);
   const [aiAdvice, setAiAdvice] = useState<BuyQueueAdvice | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
@@ -142,19 +142,18 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
     return m;
   }, [entries]);
 
-  // ── Timeline grouping: Dated (available now → upcoming) · No date · Later ──
-  const { datedCommitted, undatedCommitted, orderedCommitted, laterEntries } = useMemo(() => {
-    const available = availableEntries.filter(e => e.releaseDate);
-    const upcoming = [...upcomingEntries].sort((a, b) => a.releaseDate!.localeCompare(b.releaseDate!));
-    const datedCommitted = [...available, ...upcoming];
-    const undatedCommitted = activeEntries.filter(e => !e.releaseDate).sort((a, b) => a.priority - b.priority);
-    return {
-      datedCommitted,
-      undatedCommitted,
-      orderedCommitted: [...datedCommitted, ...undatedCommitted],
-      laterEntries: [...maybeEntries, ...deferredEntries],
-    };
-  }, [activeEntries, availableEntries, upcomingEntries, maybeEntries, deferredEntries]);
+  const sections = useMemo(() => {
+    const matches = new Map(watchEntries.map(entry => [entry.id, plusMatch(entry, subscriptionGames)]));
+    const groups = [...decisions, 'plus' as const].map(key => ({
+      key,
+      label: key === 'plus' ? 'Available through PS Plus' : decisionLabels[key],
+      games: watchEntries.filter(entry => (matches.get(entry.id) ? 'plus' : decisionFor(entry)) === key),
+    }));
+    return groups.filter(group => group.games.length);
+  }, [watchEntries, subscriptionGames]);
+  const ordered = sections.flatMap(section => section.games);
+  const orderedCommitted = ordered.filter(entry => entry.intent === 'committed');
+  const laterEntries = ordered.filter(entry => entry.intent !== 'committed');
 
   // ── Running budget tally (current mode) + full/deal for comparison ──
   const tally = useMemo(() => getQueueRunningTally(orderedCommitted, yearBudget, yearSpent, mode), [orderedCommitted, yearBudget, yearSpent, mode]);
@@ -216,7 +215,7 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
   // Deal alerts — committed watches plus deferred (deferred is the discount-watch bucket)
   const dealsAtTarget = useMemo(() =>
     [...activeEntries, ...deferredEntries].filter(e =>
-      e.currentPrice != null && e.targetPrice != null && e.currentPrice <= e.targetPrice
+      (!e.offerEndsOn || e.offerEndsOn >= localPurchaseDate()) && e.currentPrice != null && e.targetPrice != null && e.currentPrice <= e.targetPrice
     ), [activeEntries, deferredEntries]);
 
   // Stats
@@ -238,11 +237,13 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     if (!over || active.id === over.id) return;
-    const ids = undatedCommitted.map(e => e.id);
+    const ids = sections.find(group => group.games.some(e => e.id === active.id))?.games.map(e => e.id) ?? [];
     const oldIndex = ids.indexOf(active.id as string);
     const newIndex = ids.indexOf(over.id as string);
     if (oldIndex < 0 || newIndex < 0) return;
-    reorderEntries(arrayMove(ids, oldIndex, newIndex));
+    const moved = arrayMove(ids, oldIndex, newIndex);
+    let index = 0;
+    reorderEntries(entries.map(e => ids.includes(e.id) ? moved[index++] : e.id));
   };
 
   const handleAskAI = async () => {
@@ -257,7 +258,7 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
   };
 
   const handleCheckAllPrices = async () => {
-    const targets = [...activeEntries, ...maybeEntries, ...deferredEntries];
+    const targets = watchEntries.filter(entry => entry.platform === 'PC');
     if (targets.length === 0 || checkingAllPrices) return;
     setCheckingAllPrices(true);
     let drops = 0;
@@ -267,13 +268,13 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
       for (const entry of targets) {
         try {
           const result = await fetchCheapestPrice(entry.gameName);
-          if (result) {
+          if (result && result.title.trim().toLowerCase() === entry.gameName.trim().toLowerCase()) {
             checked++;
             const today = localPurchaseDate();
             const history = entry.priceHistory ? [...entry.priceHistory] : [];
             const last = history[history.length - 1];
             if (last && last.date === today) history[history.length - 1] = { date: today, price: result.price };
-            else if (!last || last.price !== result.price) history.push({ date: today, price: result.price });
+            else history.push({ date: today, price: result.price });
             if (entry.currentPrice != null && result.price < entry.currentPrice) drops++;
             if (entry.targetPrice != null && result.price <= entry.targetPrice) atTarget++;
             await updateEntry(entry.id, { currentPrice: result.price, priceHistory: history });
@@ -326,9 +327,11 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
     }
   };
 
-  // Renders a committed card with its budget-left chip + the cutoff divider.
+  // Renders a decision card with its budget-left chip + the cutoff divider.
   const renderCommittedCard = (entry: PurchaseQueueEntry, dragHandleProps?: React.HTMLAttributes<HTMLButtonElement>) => {
-    const row = tallyMap.get(entry.id);
+    const row = tallyMap.get(entry.id) ?? ghostMap.get(entry.id);
+    const plus = plusMatch(entry, subscriptionGames);
+    const deadline = plus && plusDeadline(plus);
     return (
       <div key={entry.id} className="space-y-2">
         {yearBudget != null && tally.cutoffId === entry.id && (
@@ -338,14 +341,18 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
             <div className="flex-1 h-px bg-red-500/20" />
           </div>
         )}
+        {plus && <div className="text-xs text-indigo-200">
+          {deadline ? `PS Plus · Claim by ${formatReleaseDate(deadline)} (estimated)` : 'PS Plus catalog · Verify availability in the store'}
+          {plus.sourceUrl?.startsWith('https://') && <a className="ml-2 underline" href={plus.sourceUrl} target="_blank" rel="noopener noreferrer">Source</a>}
+        </div>}
         <BuyQueueCard
           entry={entry}
           allGames={allGames}
           onUpdate={updateEntry}
           onMarkPurchased={handleMarkPurchased}
           onDelete={handleDelete}
-          onSetIntent={(intent) => setIntent(entry.id, intent)}
-          budgetLeft={row ? { remaining: row.remaining, isOver: row.isOver } : null}
+          playDate={plannedPlayDates[entry.gameId ?? entry.id] ?? plannedPlayDates[entry.id]}
+          budgetLeft={row ? { remaining: row.remaining, isOver: row.isOver, ghost: entry.intent !== 'committed' } : null}
           dragHandleProps={dragHandleProps}
         />
       </div>
@@ -443,7 +450,7 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
   const modeLabel = priceMode === 'full' ? 'full price' : priceMode === 'model' ? `${Math.round(modelDiscount * 100)}% off` : 'your deal prices';
   const isEmpty = orderedCommitted.length === 0 && laterEntries.length === 0 && !pendingLinks.length;
 
-  const priceCheckTargets = activeEntries.length + maybeEntries.length + deferredEntries.length;
+  const priceCheckTargets = watchEntries.filter(entry => entry.platform === 'PC').length;
 
   return (
     <div className="space-y-5">
@@ -474,7 +481,7 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
           className="w-full flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] disabled:opacity-50 text-white/70 text-xs font-medium py-2.5 transition-colors"
         >
           <RefreshCw size={13} className={checkingAllPrices ? 'animate-spin' : ''} />
-          {checkingAllPrices ? `Checking prices...` : `Check all prices (${priceCheckTargets})`}
+          {checkingAllPrices ? `Checking prices...` : `Check PC prices (${priceCheckTargets})`}
         </button>
       )}
 
@@ -606,7 +613,7 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
       </div>
 
       {/* Header bar */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             <ShoppingCart size={16} className="text-emerald-400" />
@@ -628,7 +635,7 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {activeEntries.length > 0 && (
             <button
               onClick={handleAskAI}
@@ -775,81 +782,25 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
         </div>
       )}
 
-      {/* Dated group — release date order (available now → upcoming) */}
-      {datedCommitted.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <Calendar size={13} className="text-emerald-400" />
-            <h3 className="text-xs font-medium text-white/50 uppercase tracking-wider">Dated</h3>
-            <span className="text-[11px] text-white/25">{datedCommitted.length}</span>
-          </div>
-          <div className="space-y-2">
-            {datedCommitted.map(entry => renderCommittedCard(entry))}
-          </div>
-        </div>
-      )}
-
-      {/* No-date group — priority order, drag to reorder */}
-      {undatedCommitted.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <HelpCircle size={13} className="text-white/40" />
-            <h3 className="text-xs font-medium text-white/50 uppercase tracking-wider">No date</h3>
-            <span className="text-[11px] text-white/25">{undatedCommitted.length}</span>
-            {undatedCommitted.length > 1 && (
-              <span className="text-[10px] text-white/20 ml-auto">Drag to prioritize</span>
-            )}
-          </div>
+      {sections.map(({ key, label, games }) => (
+        <section key={key} className="space-y-2">
+          <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-white/90">
+            {label} <span className="text-xs text-white/50">{games.length}</span>
+            {key === 'plus' && <span className="text-xs font-normal text-indigo-200">Check before buying</span>}
+          </h3>
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-            <SortableContext items={undatedCommitted.map(e => e.id)} strategy={verticalListSortingStrategy}>
+            <SortableContext items={games.map(e => e.id)} strategy={verticalListSortingStrategy}>
               <div className="space-y-2">
-                {undatedCommitted.map(entry => (
+                {games.map(entry => (
                   <SortableBuyCard key={entry.id} entry={entry}>
-                    {(handleProps) => renderCommittedCard(entry, handleProps)}
+                    {(handleProps) => renderCommittedCard(entry, games.length > 1 ? handleProps : undefined)}
                   </SortableBuyCard>
                 ))}
               </div>
             </SortableContext>
           </DndContext>
-        </div>
-      )}
-
-      {/* Later / Maybe group — ghosted projection, collapsible */}
-      {laterEntries.length > 0 && (
-        <div className="space-y-2">
-          <button
-            onClick={() => setShowLater(!showLater)}
-            className="flex items-center gap-2 w-full text-left"
-          >
-            {showLater ? <ChevronUp size={13} className="text-white/30" /> : <ChevronDown size={13} className="text-white/30" />}
-            <Tag size={13} className="text-amber-400/70" />
-            <h3 className="text-xs font-medium text-white/50 uppercase tracking-wider">Later / Maybe</h3>
-            <span className="text-[11px] text-white/25">{laterEntries.length}</span>
-            {maybeSpend > 0 && (
-              <span className="text-[11px] text-amber-400/40 ml-auto">{formatMoney(laterEntries.reduce((s, e) => s + (e.targetPrice ?? e.currentPrice ?? e.msrpEstimate ?? 0), 0))} if added</span>
-            )}
-          </button>
-          {showLater && (
-            <div className="space-y-2">
-              {laterEntries.map(entry => {
-                const g = ghostMap.get(entry.id);
-                return (
-                  <BuyQueueCard
-                    key={entry.id}
-                    entry={entry}
-                    allGames={allGames}
-                    onUpdate={updateEntry}
-                    onMarkPurchased={handleMarkPurchased}
-                    onDelete={handleDelete}
-                    onSetIntent={(intent) => setIntent(entry.id, intent)}
-                    budgetLeft={g ? { remaining: g.remaining, isOver: g.isOver, ghost: true } : null}
-                  />
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+        </section>
+      ))}
 
       {/* Bought / spent — collapsible, bottom of the view */}
       {(purchasedEntries.length > 0 || autoAddedLibraryGames.length > 0) && (
@@ -860,7 +811,7 @@ export function BuyQueueTab({ purchaseQueue, wishlistGames, allGames, budgets, y
           >
             {showBought ? <ChevronUp size={13} className="text-white/30" /> : <ChevronDown size={13} className="text-white/30" />}
             <PackageCheck size={13} className="text-white/30" />
-            <h3 className="text-xs font-medium text-white/50 uppercase tracking-wider">Bought</h3>
+            <h3 className="text-xs font-medium text-white/50 uppercase tracking-wider">Purchased</h3>
             <span className="text-[11px] text-white/25">{purchasedEntries.length + autoAddedLibraryGames.length}</span>
             <span className="text-[11px] text-white/40 ml-auto">
               Spent <span className="text-white/70 font-medium">{formatMoney(boughtSpent)}</span>

@@ -4,12 +4,16 @@ import { useState } from 'react';
 import {
   ExternalLink, Check, Trash2, ChevronDown, ChevronUp, GripVertical,
   Calendar, Zap, TrendingDown, TrendingUp, Minus,
-  Clock, HelpCircle, ShoppingCart, Tag, RefreshCw
+  HelpCircle, Tag, RefreshCw
 } from 'lucide-react';
 import { PurchaseQueueEntry, PurchaseIntent } from '../lib/types';
 import { Game } from '../lib/types';
 import { localPurchaseDate, purchaseMatches } from '../lib/purchase';
-import { getStoreUrl, getPriceFreshness } from '../lib/calculations';
+import { BuyPlanFields } from './BuyPlanFields';
+import { planDraft, planUpdate, offerTiming } from '../lib/buy-plan';
+import { differenceInCalendarDays } from 'date-fns';
+import { parseReleaseDate } from '../lib/release-date';
+import { getStoreUrl } from '../lib/calculations';
 import { fetchCheapestPrice } from '../lib/price-fetch';
 import { formatReleaseDate, getReleaseCountdown } from '../lib/release-date';
 import { PriceSparkline } from './PriceSparkline';
@@ -21,39 +25,39 @@ interface Props {
   onUpdate: (id: string, updates: Partial<PurchaseQueueEntry>) => Promise<void>;
   onMarkPurchased: (id: string, price?: number, gameId?: string) => Promise<void>;
   onDelete: (id: string) => void;
-  onSetIntent?: (intent: PurchaseIntent) => void;
+  playDate?: string;
   verdict?: string;
   /** Running budget remaining after this card; `ghost` projects a maybe without counting it. */
   budgetLeft?: { remaining: number | null; isOver: boolean; ghost?: boolean } | null;
   dragHandleProps?: React.HTMLAttributes<HTMLButtonElement>;
 }
 
-const INTENT_OPTIONS: { value: PurchaseIntent; label: string; icon: typeof ShoppingCart; active: string }[] = [
-  { value: 'committed', label: 'Watching', icon: ShoppingCart, active: 'bg-emerald-500/15 text-emerald-400' },
-  { value: 'maybe', label: 'Maybe', icon: HelpCircle, active: 'bg-amber-500/15 text-amber-400' },
-  { value: 'deferred', label: 'Deferred', icon: Tag, active: 'bg-blue-500/15 text-blue-400' },
-];
-
 function getPriceStatus(entry: PurchaseQueueEntry): { label: string; color: string; dot: string; glow: boolean } | null {
-  if (!entry.targetPrice || !entry.currentPrice) return null;
+  if (entry.offerEndsOn && entry.offerEndsOn < localPurchaseDate()) return null;
+  if (entry.targetPrice == null || entry.currentPrice == null) return null;
   const ratio = entry.currentPrice / entry.targetPrice;
-  if (ratio <= 1) return { label: 'At target!', color: 'text-emerald-400', dot: 'bg-emerald-400', glow: true };
+  if (entry.currentPrice <= entry.targetPrice) return { label: 'At target!', color: 'text-emerald-400', dot: 'bg-emerald-400', glow: true };
   if (ratio <= 1.2) return { label: 'Almost there', color: 'text-yellow-400', dot: 'bg-yellow-400', glow: false };
   return { label: 'Above target', color: 'text-red-400/60', dot: 'bg-red-400', glow: false };
 }
 
 function getSavings(entry: PurchaseQueueEntry): string | null {
-  if (!entry.msrpEstimate || !entry.currentPrice) return null;
+  if (!entry.msrpEstimate || entry.currentPrice == null) return null;
   const saved = entry.msrpEstimate - entry.currentPrice;
   if (saved <= 0) return null;
   const pct = Math.round((saved / entry.msrpEstimate) * 100);
   return `${pct}% off`;
 }
 
-export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDelete, onSetIntent, budgetLeft, dragHandleProps }: Props) {
+export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDelete, playDate, budgetLeft, dragHandleProps }: Props) {
   const intent: PurchaseIntent = entry.intent ?? (entry.isMaybe ? 'maybe' : 'committed');
   const isMaybe = intent === 'maybe';
   const isDeferred = intent === 'deferred';
+  const [plan, setPlan] = useState(() => planDraft(entry));
+  const [msrp, setMsrp] = useState(String(entry.msrpEstimate ?? ''));
+  const [savingPlan, setSavingPlan] = useState(false);
+  const [planError, setPlanError] = useState(false);
+  const changes = planUpdate(plan, Number(msrp), entry.targetPrice);
   const [expanded, setExpanded] = useState(false);
   const [editingCurrentPrice, setEditingCurrentPrice] = useState(false);
   const [editingTargetPrice, setEditingTargetPrice] = useState(false);
@@ -87,12 +91,13 @@ export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDel
         const last = history[history.length - 1];
         if (last && last.date === today) {
           history[history.length - 1] = { date: today, price: val };
-        } else if (!last || last.price !== val) {
+        } else {
           history.push({ date: today, price: val });
         }
         await onUpdate(entry.id, { currentPrice: val, priceHistory: history });
       } else {
-        await onUpdate(entry.id, { [field]: val });
+        await onUpdate(entry.id, { targetPrice: val, targetDiscountPercent: null });
+        setPlan(prev => ({ ...prev, percent: '' }));
       }
     }
     setEditingCurrentPrice(false);
@@ -111,19 +116,22 @@ export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDel
   const atLowest = lowestSeen != null && entry.currentPrice != null && entry.currentPrice <= lowestSeen;
 
   // Stale-price nudge
-  const freshness = getPriceFreshness(entry);
+  const checked = parseReleaseDate(priceHistory.at(-1)?.date);
+  const age = checked ? Math.max(0, differenceInCalendarDays(new Date(), checked)) : null;
 
   const handleFetchPrice = async () => {
     setFetchingPrice(true);
     setFetchMsg(null);
     try {
       const result = await fetchCheapestPrice(entry.gameName);
-      if (result) {
+      if (result && (entry.platform !== 'PC' || result.title.trim().toLowerCase() !== entry.gameName.trim().toLowerCase())) {
+        setFetchMsg(`PC reference · ${result.title} $${result.price} · price unchanged`);
+      } else if (result) {
         const today = localPurchaseDate();
         const history = entry.priceHistory ? [...entry.priceHistory] : [];
         const last = history[history.length - 1];
         if (last && last.date === today) history[history.length - 1] = { date: today, price: result.price };
-        else if (!last || last.price !== result.price) history.push({ date: today, price: result.price });
+        else history.push({ date: today, price: result.price });
         await onUpdate(entry.id, { currentPrice: result.price, priceHistory: history });
         setFetchMsg(`${result.source}: $${result.price}`);
       } else {
@@ -324,7 +332,7 @@ export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDel
               onClick={handleFetchPrice}
               disabled={fetchingPrice}
               title="Look up current PC price (CheapShark)"
-              className="text-white/20 hover:text-emerald-400 transition-colors"
+              className="p-1 text-white/60 hover:text-emerald-400 transition-colors"
             >
               <RefreshCw size={10} className={clsx(fetchingPrice && 'animate-spin')} />
             </button>
@@ -357,18 +365,15 @@ export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDel
           )}
         </div>
 
-        {/* Stale-price nudge + live-fetch result */}
-        {freshness.isStale && freshness.daysSinceCheck != null && entry.currentPrice != null && (
-          <button
-            onClick={handleFetchPrice}
-            disabled={fetchingPrice}
-            className="flex items-center gap-1 text-[10px] text-amber-400/70 hover:text-amber-400 transition-colors"
-          >
-            <Clock size={9} />
-            Checked {freshness.daysSinceCheck}d ago — still ${entry.currentPrice}?
-            <RefreshCw size={9} className={clsx(fetchingPrice && 'animate-spin')} />
-          </button>
-        )}
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-white/65">
+          {entry.currentPrice != null && <span className={age == null || age >= 21 ? 'text-amber-300' : ''}>
+            {age == null ? 'Price age unknown' : age ? `Checked ${age}d ago` : 'Checked today'}
+          </span>}
+          {entry.targetDiscountPercent != null && <span>Target {entry.targetDiscountPercent}% off</span>}
+          {entry.buyByDate && <span className="text-amber-200">Buy by {formatReleaseDate(entry.buyByDate)}</span>}
+          {playDate && <span>Estimated play {formatReleaseDate(playDate)}</span>}
+          {entry.offerEndsOn && <span className="text-sky-200">Offer ends {formatReleaseDate(entry.offerEndsOn)} · {offerTiming(entry.offerEndsOn, playDate)}</span>}
+        </div>
         {fetchMsg && <div className="text-[10px] text-white/40">{fetchMsg}</div>}
 
         {/* Price history sparkline */}
@@ -387,11 +392,11 @@ export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDel
 
         {/* Expand toggle — actions only */}
         <button
-          onClick={() => setExpanded(!expanded)}
+          onClick={() => { setPlan(planDraft(entry)); setExpanded(!expanded); }}
           className="w-full flex items-center justify-center gap-1 pt-1.5 border-t border-white/5 text-white/20 hover:text-white/40 transition-colors text-[11px]"
         >
           {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-          {expanded ? 'Less' : 'More'}
+          {expanded ? 'Less' : 'Edit plan & purchase'}
         </button>
       </div>
 
@@ -476,27 +481,26 @@ export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDel
             </div>
           )}
 
-          {onSetIntent && (
-            <div className="flex items-center rounded-lg bg-white/5 overflow-hidden">
-              {INTENT_OPTIONS.map(opt => {
-                const Icon = opt.icon;
-                const selected = intent === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    onClick={() => onSetIntent(opt.value)}
-                    className={clsx(
-                      'flex items-center gap-1 px-2.5 py-1.5 text-[11px] transition-all',
-                      selected ? opt.active : 'text-white/30 hover:text-white/55'
-                    )}
-                  >
-                    <Icon size={11} />
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <div className="w-full space-y-2 rounded-lg bg-black/15 p-2">
+            <label className="flex items-center gap-2 text-xs text-white/65">MSRP $
+              <input type="number" min="0" value={msrp} onChange={e => setMsrp(e.target.value)}
+                className="w-24 rounded-lg bg-white/10 p-2" />
+            </label>
+            <BuyPlanFields plan={plan} change={setPlan} msrp={Number(msrp)} target={entry.targetPrice} />
+            <button disabled={!changes || savingPlan || Number(msrp) < 0}
+              className="rounded-lg bg-emerald-600 px-3 py-2 text-xs text-white disabled:opacity-40"
+              onClick={async () => {
+                if (!changes) return;
+                setSavingPlan(true);
+                try {
+                  await onUpdate(entry.id, { ...changes, msrpEstimate: msrp ? Number(msrp) : entry.msrpEstimate });
+                  setExpanded(false);
+                  setPlanError(false);
+                } catch { setPlanError(true); }
+                finally { setSavingPlan(false); }
+              }}>{savingPlan ? 'Saving…' : 'Save plan'}</button>
+            {planError && <span role="alert" className="text-xs text-red-300"> Couldn’t save. Try again.</span>}
+          </div>
 
           <button
             onClick={() => onDelete(entry.id)}

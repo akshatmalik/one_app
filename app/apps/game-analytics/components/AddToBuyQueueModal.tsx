@@ -7,6 +7,9 @@ import { PurchaseQueueEntry, Game } from '../lib/types';
 import { getImpulseCheckData, getSuggestedTargetPrice } from '../lib/calculations';
 import { fetchCheapestPrice } from '../lib/price-fetch';
 import { samePurchase } from '../lib/purchase';
+import { BuyPlanFields } from './BuyPlanFields';
+import { planDraft, planUpdate } from '../lib/buy-plan';
+import { localPurchaseDate } from '../lib/purchase';
 import clsx from 'clsx';
 
 const PLATFORMS = ['PS5', 'PS4', 'Xbox Series', 'Xbox One', 'Switch', 'PC', 'Other'];
@@ -47,10 +50,11 @@ export function AddToBuyQueueModal({ initialWishlist, onAdd, onClose, nextPriori
   // Form fields
   const [platform, setPlatform] = useState('PS5');
   const [genre, setGenre] = useState('');
-  const [isDayOneBuy, setIsDayOneBuy] = useState(false);
+  const [plan, setPlan] = useState(() => planDraft());
+  const isDayOneBuy = plan.decision === 'now';
   const [targetPrice, setTargetPrice] = useState('');
   const [currentPrice, setCurrentPrice] = useState('');
-  const [msrpEstimate, setMsrpEstimate] = useState('70');
+  const [msrpEstimate, setMsrpEstimate] = useState('');
   const [releaseDate, setReleaseDate] = useState('');
   const [notes, setNotes] = useState('');
   const [saveFailed, setSaveFailed] = useState(false);
@@ -108,9 +112,11 @@ export function AddToBuyQueueModal({ initialWishlist, onAdd, onClose, nextPriori
     setShowWishlistImport(false);
   };
 
+  const update = planUpdate(plan, Number(msrpEstimate), targetPrice ? Number(targetPrice) : undefined);
+  const invalid = !update || [targetPrice, currentPrice, msrpEstimate].some(value => Number(value) < 0);
   const handleSubmit = async () => {
     const name = selected?.name || customName.trim() || query.trim();
-    if (!name || saving || queueDuplicate) return;
+    if (!name || saving || queueDuplicate || invalid || !update) return;
 
     setSaveFailed(false);
     setSaving(true);
@@ -125,8 +131,8 @@ export function AddToBuyQueueModal({ initialWishlist, onAdd, onClose, nextPriori
         releaseDate: releaseDate || selected?.released || undefined,
         metacriticScore: selected?.metacritic || undefined,
         rawgRating: selected?.rating || undefined,
-        isDayOneBuy,
-        targetPrice: targetPrice ? parseFloat(targetPrice) : undefined,
+        ...update,
+        priceHistory: currentPrice ? [{ date: localPurchaseDate(), price: Number(currentPrice) }] : [],
         currentPrice: currentPrice ? parseFloat(currentPrice) : undefined,
         msrpEstimate: msrpEstimate ? parseFloat(msrpEstimate) : undefined,
         notes: notes.trim() || undefined,
@@ -162,6 +168,10 @@ export function AddToBuyQueueModal({ initialWishlist, onAdd, onClose, nextPriori
     try {
       const result = await fetchCheapestPrice(name);
       if (result) {
+        if (platform !== 'PC' || result.title.trim().toLowerCase() !== name.trim().toLowerCase()) {
+          setFetchMsg(`PC reference · ${result.title} $${result.price} · price unchanged`);
+          return;
+        }
         setCurrentPrice(result.price.toString());
         setFetchMsg(`${result.source}: $${result.price}`);
       } else {
@@ -367,20 +377,6 @@ export function AddToBuyQueueModal({ initialWishlist, onAdd, onClose, nextPriori
             </p>
           </div>
 
-          {/* Day One toggle */}
-          <div className="flex items-center justify-between p-3 bg-white/[0.02] rounded-xl border border-white/5">
-            <div>
-              <div className="text-sm text-white/80">Day One Buy</div>
-              <div className="text-xs text-white/30 mt-0.5">Buy immediately on release / right now</div>
-            </div>
-            <button
-              onClick={() => setIsDayOneBuy(!isDayOneBuy)}
-              className={clsx('w-10 h-5 rounded-full transition-all relative', isDayOneBuy ? 'bg-emerald-500' : 'bg-white/10')}
-            >
-              <span className={clsx('absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all', isDayOneBuy ? 'left-5' : 'left-0.5')} />
-            </button>
-          </div>
-
           {/* Impulse Check Warning (Feature #8) */}
           {impulseCheck && isDayOneBuy && impulseCheck.dayOneCount > 0 && (
             <div className={clsx(
@@ -430,7 +426,7 @@ export function AddToBuyQueueModal({ initialWishlist, onAdd, onClose, nextPriori
                   type="number"
                   value={msrpEstimate}
                   onChange={e => setMsrpEstimate(e.target.value)}
-                  placeholder="70"
+                  placeholder="Optional"
                   min="0"
                   className="w-full bg-white/5 border border-white/10 rounded-lg pl-7 pr-2 py-2 text-sm text-white focus:outline-none focus:border-white/20"
                 />
@@ -456,8 +452,8 @@ export function AddToBuyQueueModal({ initialWishlist, onAdd, onClose, nextPriori
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30 text-sm">$</span>
                 <input
                   type="number"
-                  value={targetPrice}
-                  onChange={e => setTargetPrice(e.target.value)}
+                  value={plan.percent ? update?.targetPrice ?? '' : targetPrice}
+                  onChange={e => { setPlan({ ...plan, percent: '' }); setTargetPrice(e.target.value); }}
                   placeholder="—"
                   min="0"
                   className="w-full bg-white/5 border border-white/10 rounded-lg pl-7 pr-2 py-2 text-sm text-white focus:outline-none focus:border-white/20"
@@ -466,8 +462,10 @@ export function AddToBuyQueueModal({ initialWishlist, onAdd, onClose, nextPriori
             </div>
           </div>
 
+          <BuyPlanFields plan={plan} change={setPlan} msrp={Number(msrpEstimate)} target={targetPrice ? Number(targetPrice) : undefined} />
+
           {/* Smart price suggestion (Feature #9) */}
-          {priceSuggestion && !targetPrice && (
+          {priceSuggestion && !targetPrice && !plan.percent && (
             <button
               onClick={() => setTargetPrice(priceSuggestion.suggestedPrice.toString())}
               className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-purple-500/[0.08] border border-purple-500/15 text-xs transition-all hover:bg-purple-500/15"
@@ -512,7 +510,7 @@ export function AddToBuyQueueModal({ initialWishlist, onAdd, onClose, nextPriori
           {/* Submit */}
           <button
             onClick={handleSubmit}
-            disabled={saving || queueDuplicate || !displayName}
+            disabled={invalid || saving || queueDuplicate || !displayName}
             className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium text-sm transition-all"
           >
             {saving ? 'Adding...' : `Add "${displayName || '...'}" to Buy Queue`}
