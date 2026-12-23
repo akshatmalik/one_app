@@ -58,3 +58,19 @@ test('saved month and year caps include previous spending across every sale', ()
     {id:'paid',name:'Paid',datePurchased:'2026-01-01',price:15,status:'Completed',userId:'local',hours:1,rating:0,updatedAt:'',createdAt:''},
   ]}).count,0);
 });
+
+test('an expired offer falls back to the target without inventing savings', () => {
+  const entries = [entry('A', { currentPrice: 12, offerEndsOn: '2025-12-31' })];
+  const pick = saleCalendar({ ...options, entries }).rows[0].picks[0];
+  assert.equal(pick.price, 20);
+  assert.equal(pick.priceSource, 'target');
+  assert.equal(pick.savings, null);
+});
+
+test('a cheaper recorded offer counts through its last day and saves against retail', () => {
+  const entries = [entry('A', { currentPrice: 12, offerEndsOn: options.today, msrpEstimate: 50 })];
+  const pick = saleCalendar({ ...options, entries }).rows[0].picks[0];
+  assert.equal(pick.price, 12);
+  assert.equal(pick.priceSource, 'recorded');
+  assert.equal(pick.savings, 38);
+});

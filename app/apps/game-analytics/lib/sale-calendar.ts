@@ -17,13 +17,26 @@ interface CalendarInputs {
   games: Game[];
 }
 
-function projectedPrice(entry: PurchaseQueueEntry, date: string) {
+type ProjectedPrice = {
+  price: number;
+  priceSource: 'recorded' | 'target' | 'retail';
+  savings: number | null;
+};
+
+function projectedPrice(entry: PurchaseQueueEntry, date: string): ProjectedPrice | undefined {
   const current = entry.offerEndsOn && entry.offerEndsOn < date ? undefined : entry.currentPrice;
   const target = entry.targetPrice ?? (entry.targetDiscountPercent && entry.msrpEstimate
     ? Math.round(entry.msrpEstimate * (100 - entry.targetDiscountPercent)) / 100 : undefined);
-  if (target != null) return current != null && current < target ? current : target;
-  if (entry.targetDiscountPercent) return undefined;
-  return current ?? entry.msrpEstimate;
+  if (target == null && entry.targetDiscountPercent) return undefined;
+  const retail = entry.msrpEstimate;
+  const recorded = current != null && (target == null || current <= target);
+  const price = recorded ? current : target ?? retail;
+  if (price == null || !Number.isFinite(price) || price < 0) return undefined;
+  return {
+    price,
+    priceSource: recorded ? 'recorded' : target != null ? 'target' : 'retail',
+    savings: retail != null && Number.isFinite(retail) && retail > 0 ? Math.max(0, retail - price) : null,
+  };
 }
 
 export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical, budget, limits = {}, includeOptional, entries, games }: CalendarInputs) {
@@ -62,7 +75,7 @@ export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical,
     const start = sale.start < today ? today : sale.start;
     const required = hoursBetween(start, next.start);
     const opening = carry;
-    const picks: { name: string; optional: boolean; price: number; hours: number; date: string }[] = [];
+    const picks: (ProjectedPrice & { name: string; optional: boolean; hours: number; date: string })[] = [];
     // Only buy on days when the title is out. Never fill a past gap retroactively.
     let cursor = start;
     let gap = 0;
@@ -88,13 +101,14 @@ export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical,
         if (carry + 1e-6 >= hoursBetween(date, next.start)) break;
         if ((release && release > date) || (entry.buyByDate && entry.buyByDate < date) ||
             purchased.some(p => p.id === entry.id || samePurchase(p, entry))) continue;
-        const cost = projectedPrice(entry, date);
-        if (cost == null || !Number.isFinite(cost) || cost < 0 ||
-            (budget != null && total + cost > budget + 1e-6)) continue;
+        const projection = projectedPrice(entry, date);
+        if (!projection) continue;
+        const cost = projection.price;
+        if (budget != null && total + cost > budget + 1e-6) continue;
         const periods = [date.slice(0,4),date.slice(0,7)];
         if (periods.some(key => limits[key] != null && (spent[key] ?? 0) + cost > limits[key] + 1e-6)) continue;
         for (const key of periods) spent[key] = (spent[key] ?? 0) + cost;
-        picks.push({ name: entry.gameName, optional, price: cost, hours, date });
+        picks.push({ name: entry.gameName, optional, ...projection, hours, date });
         purchased.push(entry);
         spend += cost;
         total += cost;
@@ -104,5 +118,6 @@ export function saleCalendar({ today, windows, weeklyHours, ownedHours, typical,
     consume(next.start);
     return { sale, next, required, opening, picks, spend, gap: gap < 1e-6 ? 0 : gap, carry };
   });
-  return { rows, total, count: purchased.length, preSaleGap: Math.max(0, preSaleHours - ownedHours) };
+  const savings = rows.flatMap(row => row.picks).reduce((sum, pick) => sum + (pick.savings ?? 0), 0);
+  return { rows, total, savings, count: purchased.length, preSaleGap: Math.max(0, preSaleHours - ownedHours) };
 }
