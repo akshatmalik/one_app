@@ -55,3 +55,26 @@ test('Monday-based recap excludes last Sunday and compares equivalent weekdays',
   assert.equal(recap.lastWeek.totalHours,1);
   assert.equal(recap.thisMonth.totalHours,5);
 });
+
+test('a dated offer updates only the observed price, expiry and daily history', () => {
+  const old = { date: '2026-12-20', price: 45 };
+  const entry = { ...p, targetPrice: 20, currentPrice: 35, priceHistory: [old, {date: today, price: 35}] };
+  const offer = { kind: 'offer', name: 'night', currentPrice: 24.99, endsOn: '2026-12-31', intent: 'deferred' };
+  const { proposals } = reviewPlan(JSON.stringify({ actions: [offer] }), [], [entry], today);
+  assert.match(proposals[0].title, /35\.00 → \$24\.99 · ends 2026-12-31/);
+  assert.deepEqual(proposals[0].change, {
+    kind: 'purchase', name: 'Night', entryId: 'x',
+    fields: { currentPrice: 24.99, offerEndsOn: offer.endsOn, priceHistory: [old, {date:today, price:24.99}] },
+  });
+  assert.equal(entry.priceHistory[1].price,35);
+});
+
+test('offers require an existing purchase plan, precise price and nonexpired date', () => {
+  const offer = {kind:'offer',name:'Night',currentPrice:30,endsOn:today};
+  for (const patch of [{name:'Unknown'}, {endsOn:'2026-12-21'}, {endsOn:'2027-02-29'}, {currentPrice:-1}, {currentPrice:1.234}, {currentPrice:null}]) {
+    const result = parse([{...offer,...patch}]);
+    assert.equal(result.proposals.length,0);
+    assert.equal(result.questions.length,1);
+  }
+  assert.equal(parse([{...offer,currentPrice:0}]).proposals.length,1);
+});

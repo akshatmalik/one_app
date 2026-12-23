@@ -131,7 +131,7 @@ export function ImportPlan(props: Props) {
   const stale = source !== version;
   return <section className="space-y-3 py-2 text-sm">
     <h3 className="text-base font-semibold">Paste a chat or plan</h3>
-    <p className="text-xs leading-relaxed text-white/65">Include final decisions about Up Next, purchases, sales, budgets, game status or weekly hours. Review sends this text and your saved preferences to AI. Remove sensitive details first.</p>
+    <p className="text-xs leading-relaxed text-white/65">Paste decisions about your queue, budgets or playtime. To track an offer for a game in Buy Queue, include the current store price and expiry date. Review sends this text and your saved preferences to AI. Remove sensitive details first.</p>
     <textarea aria-label="Conversation or instructions" value={text} disabled={busy} rows={proposal.length ? 3 : 7}
       placeholder="Wait for 40% off Ocean Trail. Set a $60 budget for February 2027. Put Night Ferry first."
       onChange={e=>{setText(e.target.value); setProposal([]); setQuestions([]); setReport([]);}}
