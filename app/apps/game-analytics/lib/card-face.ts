@@ -6,7 +6,7 @@ import { formatReleaseDate } from './release-date';
 export function cardFace(game: GameWithMetrics, today: string) {
   const history = playHistory(game, today);
   const length = game.expectedHours ?? 0;
-  const hours = formatSessionDuration(game.totalHours);
+  const hours = game.totalHours >= 1 ? Number(game.totalHours.toFixed(1)) + 'h' : formatSessionDuration(game.totalHours);
   const sessionCount = history.sessions + (history.sessions === 1 ? ' session' : ' sessions');
   const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' · ');
   const progress = length > game.totalHours ? Math.min(99, Math.round(100 * game.totalHours / length)) : null;
@@ -35,5 +35,7 @@ export function cardFace(game: GameWithMetrics, today: string) {
       detail: join(progress != null ? history.progress : history.recent, progress != null ? history.recent : undefined) || sessionCount,
     };
   }
-  return { ...overview(), actions, progress: completed ? 100 : finished || game.status === 'Wishlist' ? null : progress };
+  const sessionsLeft = length > game.totalHours && history.sessions >= 2 && !finished && game.status !== 'Wishlist'
+    ? Math.ceil((length - game.totalHours) / history.average) : null;
+  return { ...overview(), actions, sessionsLeft, progress: completed ? 100 : finished || game.status === 'Wishlist' ? null : progress };
 }

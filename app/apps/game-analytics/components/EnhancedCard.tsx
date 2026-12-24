@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react';
 import { Gamepad2, Heart } from 'lucide-react';
 import type { GameWithMetrics } from '../hooks/useAnalytics';
 import type { Game, GameRanking, GameRecommendation, GameTier, PurchaseQueueEntry } from '../lib/types';
-import type { TimelineSegment } from '../lib/timeline-estimator';
-import { getCardMoodPulse, getCardRarity, getRelationshipStatus } from '../lib/calculations';
+import { formatReleaseDate } from '../lib/release-date';
+import { gameForecast, type TimelineSegment } from '../lib/timeline-estimator';
+import { getCardMoodPulse, getCardRarity, getRelationshipStatus, parseLocalDate } from '../lib/calculations';
 import { cardFace } from '../lib/card-face';
 import { ProgressRing } from './ProgressRing';
 
@@ -65,6 +66,8 @@ export function EnhancedCard(props: Props) {
   const relationship = getRelationshipStatus(game, allGames);
   const pulse = getCardMoodPulse(game);
   const hero = cardFace(game, settings.today);
+  const forecast = (game.status === 'In Progress' || props.isInQueue)
+    ? gameForecast(game, settings.timeline, settings.weeklyHours, parseLocalDate(settings.today), allGames) : null;
   const [finishing, setFinishing] = useState(false);
   async function finish() {
     setFinishing(true);
@@ -95,6 +98,14 @@ export function EnhancedCard(props: Props) {
       </span>
     </button>
     <div className="px-3 pb-2 text-xs leading-relaxed text-white/80 tabular-nums">{hero.detail}</div>
+    {forecast && <div className="mx-3 mb-2 rounded-lg bg-cyan-300/[0.06] px-2 py-1.5 text-xs leading-relaxed text-cyan-100">
+      {forecast.estimatedFinish ? <>
+        <p>{forecast.queued ? 'Est. finish' : 'Solo finish'} · {formatReleaseDate(forecast.estimatedFinish)}
+          {hero.sessionsLeft && ` · ~${hero.sessionsLeft} session${hero.sessionsLeft === 1 ? '' : 's'} left`}</p>
+        <p className="truncate text-white/65">{forecast.weeklyHours}h/wk{forecast.inferredLength && ' · inferred length'}
+          {forecast.next && ' · Next up · ' + forecast.next.name}</p>
+      </> : 'Estimated length reached'}
+    </div>}
     <div className="flex gap-1.5 px-3 pb-3 text-xs font-medium [&_button]:min-h-11 [&_button]:flex-1 [&_button]:rounded-xl [&_button]:px-1">
       {hero.actions === 'purchase' && <button onClick={() => settings.onPlan(game)} className="bg-emerald-400/15 text-emerald-200">Plan purchase</button>}
       {hero.actions === 'playing' && <>

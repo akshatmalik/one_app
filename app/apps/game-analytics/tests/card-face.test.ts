@@ -16,3 +16,9 @@ test('card actions respect deferrals and ownership', () => {
   assert.equal(cardFace({...game, playNotBefore:today}, today).actions, 'playing');
   assert.equal(cardFace({...game, status:'Wishlist'}, today).actions, 'purchase');
 });
+
+test('remaining sessions need at least two real logs, ignoring future sessions', () => {
+  const logs = [today, '2026-05-31', '2027-01-01'].map((date, i) => ({ id:String(i), date, hours:i+1 }));
+  assert.equal(cardFace({...game, playLogs:logs}, today).sessionsLeft, 6);
+  assert.equal(cardFace({...game, playLogs:logs.slice(1)}, today).sessionsLeft, null);
+});
