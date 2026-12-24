@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Gamepad2, Heart } from 'lucide-react';
 import type { GameWithMetrics } from '../hooks/useAnalytics';
 import type { Game, GameRanking, GameRecommendation, GameTier, PurchaseQueueEntry } from '../lib/types';
@@ -9,6 +9,7 @@ import { gameForecast, type TimelineSegment } from '../lib/timeline-estimator';
 import { getCardMoodPulse, getCardRarity, getRelationshipStatus, parseLocalDate } from '../lib/calculations';
 import { lenses, lensMetric, resolveLens, type Lens } from '../lib/card-lens';
 import { cardFace } from '../lib/card-face';
+import { CardHistory } from './CardHistory';
 import { ProgressRing } from './ProgressRing';
 
 export interface CardSettings {
@@ -91,6 +92,16 @@ export function EnhancedCard(props: Props) {
     ? gameForecast(game, settings.timeline, settings.weeklyHours, parseLocalDate(settings.today), allGames) : null;
   const metric = lensMetric(lens, game, settings.today, forecast, props.eloRanking);
   const hero = { ...face, ...metric, detail: metric?.detail ?? face.detail };
+  const [flipped, setFlipped] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  const flipButton = useRef<HTMLButtonElement>(null);
+  const flip = (back: boolean) => {
+    setFlipped(back);
+    requestAnimationFrame(() => {
+      const target = back ? card.current?.querySelector<HTMLButtonElement>('.card-flip-back button') : flipButton.current;
+      target?.focus({ preventScroll: true });
+    });
+  };
   const [finishing, setFinishing] = useState(false);
   async function finish() {
     setFinishing(true);
@@ -100,7 +111,11 @@ export function EnhancedCard(props: Props) {
   const image = game.thumbnail
     ? <img src={game.thumbnail} alt="" loading="lazy" className="size-full object-cover" />
     : <Gamepad2 size={32} className="text-indigo-200/50" />;
-  return <article className={`relative isolate overflow-hidden rounded-2xl border bg-[#11131f] text-white ${rarity.borderClass || 'border-white/10'}`}>
+  return <div ref={card} className="card-flip-container" onKeyDown={event => {
+    if (flipped && event.key === 'Escape') { event.stopPropagation(); flip(false); }
+  }}>
+    <div className={`card-flip-inner motion-reduce:!transition-none ${flipped ? 'flipped' : ''}`}>
+    <fieldset aria-hidden={flipped} disabled={flipped} className={`card-flip-front min-w-0 relative isolate overflow-hidden rounded-2xl border bg-[#11131f] text-white ${rarity.borderClass || 'border-white/10'}`}>
     <div aria-hidden className="pointer-events-none absolute inset-0 -z-10" style={{ background: `linear-gradient(125deg, ${tintColor ? tintColor+'25' : relationship.cardTint || '#818cf812'}, transparent 90%)` }} />
     <button onClick={onClick} aria-label={`Open ${game.name}`} className={`relative flex w-full gap-3 p-3 text-left ${compact ? 'items-center' : 'min-h-36 items-end'}`}>
       <span className={compact ? 'grid h-20 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-white/5' : 'absolute inset-0 -z-10 grid place-items-center'}>{image}</span>
@@ -140,7 +155,13 @@ export function EnhancedCard(props: Props) {
       {(hero.actions === 'start' || hero.actions === 'deferred') &&
         <button onClick={props.onQueue} aria-pressed={props.isInQueue} className="bg-white/5 aria-pressed:text-cyan-200">{props.isInQueue ? 'Unqueue' : 'Up Next'}</button>}
       {hero.actions !== 'playing' && <button onClick={onClick} className="bg-white/5">Details</button>}
+      <button ref={flipButton} onClick={() => flip(true)} aria-label={`Flip ${game.name} to history`} className="bg-white/5 text-indigo-200">Flip</button>
     </div>
     <div className="h-0.5" title={pulse.label} style={{ background: pulse.color }} />
-  </article>;
+    </fieldset>
+    <div className={`card-flip-back flex flex-col overflow-hidden rounded-2xl border bg-[#101321] p-3 ${rarity.borderClass || 'border-white/10'}`}>
+      {flipped && <CardHistory game={game} allGames={allGames} onFlip={() => flip(false)} onOpen={onClick} />}
+    </div>
+    </div>
+  </div>;
 }
