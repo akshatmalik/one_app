@@ -54,7 +54,7 @@ export function plusDeadline(rec: GameRecommendation, now = new Date()) {
   return localPurchaseDate(date);
 }
 
-export function plusMatch(entry: PurchaseQueueEntry, recs: GameRecommendation[], now = new Date()) {
+export function plusMatch(entry: Pick<PurchaseQueueEntry, 'gameName' | 'platform' | 'rawgId'>, recs: GameRecommendation[], now = new Date()) {
   if (entry.platform && !/^(PS[45]|PlayStation)/i.test(entry.platform)) return undefined;
   return recs.find(rec => currentPlusDrop(rec, now) && (entry.rawgId && rec.rawgId
     ? entry.rawgId === rec.rawgId : entry.gameName.trim().toLowerCase() === rec.gameName.trim().toLowerCase()));

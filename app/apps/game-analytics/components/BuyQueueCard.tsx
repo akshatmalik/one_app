@@ -9,6 +9,7 @@ import {
 import { PurchaseQueueEntry, PurchaseIntent } from '../lib/types';
 import { Game } from '../lib/types';
 import { localPurchaseDate, purchaseMatches } from '../lib/purchase';
+import { cardOffer } from '../lib/card-purchase';
 import { BuyPlanFields } from './BuyPlanFields';
 import { planDraft, planUpdate, offerTiming } from '../lib/buy-plan';
 import { differenceInCalendarDays } from 'date-fns';
@@ -32,11 +33,10 @@ interface Props {
   dragHandleProps?: React.HTMLAttributes<HTMLButtonElement>;
 }
 
-function getPriceStatus(entry: PurchaseQueueEntry): { label: string; color: string; dot: string; glow: boolean } | null {
-  if (entry.offerEndsOn && entry.offerEndsOn < localPurchaseDate()) return null;
-  if (entry.targetPrice == null || entry.currentPrice == null) return null;
-  const ratio = entry.currentPrice / entry.targetPrice;
-  if (entry.currentPrice <= entry.targetPrice) return { label: 'At target!', color: 'text-emerald-400', dot: 'bg-emerald-400', glow: true };
+function getPriceStatus({ current, target }: ReturnType<typeof cardOffer>): { label: string; color: string; dot: string; glow: boolean } | null {
+  if (current == null || target == null) return null;
+  const ratio = current / target;
+  if (current <= target) return { label: 'At target!', color: 'text-emerald-400', dot: 'bg-emerald-400', glow: true };
   if (ratio <= 1.2) return { label: 'Almost there', color: 'text-yellow-400', dot: 'bg-yellow-400', glow: false };
   return { label: 'Above target', color: 'text-red-400/60', dot: 'bg-red-400', glow: false };
 }
@@ -76,8 +76,9 @@ export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDel
   const savedGame = matchedGame?.status === 'Wishlist' ? undefined : matchedGame;
   const days = getReleaseCountdown(entry.releaseDate);
   const upcoming = !!days;
-  const priceStatus = getPriceStatus(entry);
-  const savings = getSavings(entry);
+  const offer = cardOffer(entry, localPurchaseDate());
+  const priceStatus = getPriceStatus(offer);
+  const savings = offer.current == null ? null : getSavings(entry);
   const isAtTarget = priceStatus?.glow ?? false;
 
   const storeLinks = getStoreUrl(entry.gameName, entry.platform);
@@ -113,7 +114,7 @@ export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDel
     entry.currentPrice != null && firstSeen != null
       ? entry.currentPrice < firstSeen ? 'down' : entry.currentPrice > firstSeen ? 'up' : 'flat'
       : null;
-  const atLowest = lowestSeen != null && entry.currentPrice != null && entry.currentPrice <= lowestSeen;
+  const atLowest = lowestSeen != null && offer.current != null && offer.current <= lowestSeen;
 
   // Stale-price nudge
   const checked = parseReleaseDate(priceHistory.at(-1)?.date);
@@ -307,7 +308,7 @@ export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDel
             <span className="text-white/25">MSRP <span className="text-white/40">${entry.msrpEstimate}</span></span>
           )}
           <div className="flex items-center gap-1">
-            <span className="text-white/30">Now</span>
+            <span className="text-white/60">{offer.expired ? 'Last offer' : 'Recorded'}</span>
             {editingCurrentPrice ? (
               <input
                 autoFocus
@@ -372,7 +373,7 @@ export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDel
           {entry.targetDiscountPercent != null && <span>Target {entry.targetDiscountPercent}% off</span>}
           {entry.buyByDate && <span className="text-amber-200">Buy by {formatReleaseDate(entry.buyByDate)}</span>}
           {playDate && <span>Estimated play {formatReleaseDate(playDate)}</span>}
-          {entry.offerEndsOn && <span className="text-sky-200">Offer ends {formatReleaseDate(entry.offerEndsOn)} · {offerTiming(entry.offerEndsOn, playDate)}</span>}
+          {entry.offerEndsOn && <span className="text-sky-200">{offer.expired ? 'Expired' : 'Offer ends'} {formatReleaseDate(entry.offerEndsOn)} · {offer.expired ? 'Check price again' : offerTiming(entry.offerEndsOn, playDate)}</span>}
         </div>
         {fetchMsg && <div className="text-[10px] text-white/40">{fetchMsg}</div>}
 
@@ -418,7 +419,7 @@ export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDel
 
           {!showPurchaseConfirm ? (
             <button
-              onClick={() => { setShowPurchaseConfirm(true); setPurchaseState('idle'); setPurchasePriceInput((entry.currentPrice ?? entry.targetPrice)?.toString() ?? ''); }}
+              onClick={() => { setShowPurchaseConfirm(true); setPurchaseState('idle'); setPurchasePriceInput((offer.current ?? (offer.expired ? undefined : offer.target))?.toString() ?? ''); }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 text-xs transition-all"
             >
               <Check size={12} />

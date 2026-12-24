@@ -9,6 +9,8 @@ import { gameForecast, type TimelineSegment } from '../lib/timeline-estimator';
 import { getCardMoodPulse, getCardRarity, getRelationshipStatus, parseLocalDate } from '../lib/calculations';
 import { lenses, lensMetric, resolveLens, type Lens } from '../lib/card-lens';
 import { cardFace } from '../lib/card-face';
+import { CardPurchase } from './CardPurchase';
+import { cardPurchaseEntry } from '../lib/card-purchase';
 import { CardHistory } from './CardHistory';
 import { ProgressRing } from './ProgressRing';
 
@@ -136,6 +138,9 @@ export function EnhancedCard(props: Props) {
       </span>
     </button>
     <div className="px-3 pb-2 text-xs leading-relaxed text-white/80 tabular-nums">{hero.detail}</div>
+    {game.status === 'Wishlist' && <div className="mx-3 mb-2 rounded-lg bg-indigo-400/[0.07] px-2 py-1.5 empty:hidden">
+      <CardPurchase game={game} games={allGames} entries={settings.entries} subscriptions={settings.subscriptions} today={settings.today} />
+    </div>}
     {forecast && <div className="mx-3 mb-2 rounded-lg bg-cyan-300/[0.06] px-2 py-1.5 text-xs leading-relaxed text-cyan-100">
       {forecast.estimatedFinish ? <>
         <p>{forecast.queued ? 'Est. finish' : 'Solo finish'} · {formatReleaseDate(forecast.estimatedFinish)}
@@ -160,7 +165,8 @@ export function EnhancedCard(props: Props) {
     <div className="h-0.5" title={pulse.label} style={{ background: pulse.color }} />
     </fieldset>
     <div className={`card-flip-back flex flex-col overflow-hidden rounded-2xl border bg-[#101321] p-3 ${rarity.borderClass || 'border-white/10'}`}>
-      {flipped && <CardHistory game={game} allGames={allGames} onFlip={() => flip(false)} onOpen={onClick} />}
+      {flipped && <CardHistory game={game} allGames={allGames} onFlip={() => flip(false)} onOpen={onClick}
+        purchase={game.status === 'Wishlist' ? cardPurchaseEntry(game, allGames, settings.entries) : undefined} />}
     </div>
     </div>
   </div>;
