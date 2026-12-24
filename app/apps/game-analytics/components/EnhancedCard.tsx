@@ -12,6 +12,7 @@ import { cardFace } from '../lib/card-face';
 import { CardPurchase } from './CardPurchase';
 import { cardPurchaseEntry } from '../lib/card-purchase';
 import type { CardRank } from '../lib/card-rank';
+import { CardInsight } from './CardInsight';
 import { CardHistory } from './CardHistory';
 import { ProgressRing } from './ProgressRing';
 
@@ -158,14 +159,16 @@ export function EnhancedCard(props: Props) {
     {game.status === 'Wishlist' && <div className="mx-3 mb-2 rounded-lg bg-indigo-400/[0.07] px-2 py-1.5 empty:hidden">
       <CardPurchase game={game} games={allGames} entries={settings.entries} subscriptions={settings.subscriptions} today={settings.today} />
     </div>}
-    {forecast && <div className="mx-3 mb-2 rounded-lg bg-cyan-300/[0.06] px-2 py-1.5 text-xs leading-relaxed text-cyan-100">
-      {forecast.estimatedFinish ? <>
+    {forecast?.estimatedFinish && <div className="mx-3 mb-2 rounded-lg bg-cyan-300/[0.06] px-2 py-1.5 text-xs leading-relaxed text-cyan-100">
         <p>{forecast.queued ? 'Est. finish' : 'Solo finish'} · {formatReleaseDate(forecast.estimatedFinish)}
           {hero.sessionsLeft && ` · ~${hero.sessionsLeft} session${hero.sessionsLeft === 1 ? '' : 's'} left`}</p>
         <p className="truncate text-white/65">{forecast.weeklyHours}h/wk{forecast.inferredLength && ' · inferred length'}
           {forecast.next && ' · Next up · ' + forecast.next.name}</p>
-      </> : 'Estimated length reached'}
     </div>}
+    <div className="mx-3 mb-1 border-t border-white/[0.07]">
+      <CardInsight game={game} allGames={allGames} today={settings.today} aiQuip={props.aiQuip}
+        onAsk={() => settings.onAsk(game)} />
+    </div>
     <div className="flex gap-1.5 px-3 pb-3 text-xs font-medium [&_button]:min-h-11 [&_button]:flex-1 [&_button]:rounded-xl [&_button]:px-1">
       {hero.actions === 'purchase' && <button onClick={() => settings.onPlan(game)} className="bg-emerald-400/15 text-emerald-200">Plan purchase</button>}
       {hero.actions === 'playing' && <>
