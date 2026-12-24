@@ -5,7 +5,8 @@ import { Gamepad2, Heart } from 'lucide-react';
 import type { GameWithMetrics } from '../hooks/useAnalytics';
 import type { Game, GameRanking, GameRecommendation, GameTier, PurchaseQueueEntry } from '../lib/types';
 import type { TimelineSegment } from '../lib/timeline-estimator';
-import { getCardMoodPulse, getCardRarity, getHeroNumber, getProgressRingData, getRelationshipStatus } from '../lib/calculations';
+import { getCardMoodPulse, getCardRarity, getRelationshipStatus } from '../lib/calculations';
+import { cardFace } from '../lib/card-face';
 import { ProgressRing } from './ProgressRing';
 
 export interface CardSettings {
@@ -63,10 +64,13 @@ export function EnhancedCard(props: Props) {
   const rarity = getCardRarity(game);
   const relationship = getRelationshipStatus(game, allGames);
   const pulse = getCardMoodPulse(game);
-  const ring = getProgressRingData(game, allGames);
-  const hero = getHeroNumber(game);
+  const hero = cardFace(game, settings.today);
+  const [finishing, setFinishing] = useState(false);
+  async function finish() {
+    setFinishing(true);
+    try { await props.onComplete(); } finally { setFinishing(false); }
+  }
   const playing = game.status === 'In Progress';
-  const wishlist = game.status === 'Wishlist';
   const image = game.thumbnail
     ? <img src={game.thumbnail} alt="" loading="lazy" className="size-full object-cover" />
     : <Gamepad2 size={32} className="text-indigo-200/50" />;
@@ -83,17 +87,25 @@ export function EnhancedCard(props: Props) {
         <span className="line-clamp-2 break-words text-base font-bold leading-tight">{game.name}</span>
         <span className="mt-1 block truncate text-xs text-white/75">{[game.platform, game.genre, relationship.label].filter(Boolean).join(' · ')}</span>
       </span>
-      <span className="flex shrink-0 flex-col items-center gap-1 text-center" title={ring.label}>
-        <ProgressRing progress={ring.progress} color={ring.color} size={56}>
+      <span className="flex shrink-0 flex-col items-center gap-1 text-center" title={hero.progress == null ? undefined : hero.progress + '% progress'}>
+        <ProgressRing progress={hero.progress ?? 0} color={playing ? '#67e8f9' : '#a5b4fc'} size={56}>
           <span className="text-sm font-bold tabular-nums">{hero.value}</span>
         </ProgressRing>
         <span className="text-[11px] text-white/75">{hero.label}</span>
       </span>
     </button>
+    <div className="px-3 pb-2 text-xs leading-relaxed text-white/80 tabular-nums">{hero.detail}</div>
     <div className="flex gap-1.5 px-3 pb-3 text-xs font-medium [&_button]:min-h-11 [&_button]:flex-1 [&_button]:rounded-xl [&_button]:px-1">
-      {wishlist ? <button onClick={() => settings.onPlan(game)} className="bg-emerald-400/15 text-emerald-200">Plan purchase</button>
-        : <button onClick={onLog} className="bg-indigo-400/20 text-indigo-100">Log time</button>}
-      <button onClick={onClick} className="bg-white/5">Details</button>
+      {hero.actions === 'purchase' && <button onClick={() => settings.onPlan(game)} className="bg-emerald-400/15 text-emerald-200">Plan purchase</button>}
+      {hero.actions === 'playing' && <>
+        <button onClick={() => settings.onTimer(game)} disabled={settings.timerActive} className="bg-indigo-400/20 text-indigo-100 disabled:opacity-50">{settings.timerActive ? 'Timer active' : 'Timer'}</button>
+        <button onClick={onLog} className="bg-white/5">Log time</button>
+        <button onClick={finish} disabled={finishing} className="bg-emerald-400/10 text-emerald-200">Finish</button>
+      </>}
+      {hero.actions === 'start' && <button onClick={props.onStartGame} className="bg-indigo-400/20 text-indigo-100">{game.status === 'Pick Up Later' ? 'Resume' : 'Start'}</button>}
+      {(hero.actions === 'start' || hero.actions === 'deferred') &&
+        <button onClick={props.onQueue} aria-pressed={props.isInQueue} className="bg-white/5 aria-pressed:text-cyan-200">{props.isInQueue ? 'Unqueue' : 'Up Next'}</button>}
+      {hero.actions !== 'playing' && <button onClick={onClick} className="bg-white/5">Details</button>}
     </div>
     <div className="h-0.5" title={pulse.label} style={{ background: pulse.color }} />
   </article>;
