@@ -66,6 +66,7 @@ import { TimelineEstimatorTab } from './components/TimelineEstimatorTab';
 import { usePurchaseQueue } from './hooks/usePurchaseQueue';
 import { RatingStars } from './components/RatingStars';
 import { MomentumDots } from './components/MomentumDots';
+import { CardStylePicker, EnhancedCard, useCardStyle, type CardSettings } from './components/EnhancedCard';
 import { ProgressRing } from './components/ProgressRing';
 import { ExportPanel } from './components/ExportPanel';
 import { ImportModal } from './components/ImportModal';
@@ -295,10 +296,12 @@ function GamingWorkspace() {
   const [ratingSession, setRatingSession] = useState<RatingSession | null>(null);
   const ratings = useMemo(() => ratingSummary(games), [games]);
   const [viewMode, setViewMode] = useState<ViewMode>('all');
+  const cardStyle = useCardStyle();
   const [tabMode, setTabMode] = useState<GamingView>(initialView);
   const [subscriptionGames,setSubscriptionGames] = useState<GameRecommendation[]>([]);
   useEffect(() => {
-    if (tabMode !== 'buy-queue' && tabMode !== 'estimator') return;
+    setSubscriptionGames([]);
+    if (tabMode !== 'buy-queue' && tabMode !== 'estimator' && tabMode !== 'games') return;
     let live = true;
     recommendationRepository.setUserId(user?.uid ?? '');
     recommendationRepository.getAll().then(recs => {
@@ -1272,6 +1275,7 @@ function GamingWorkspace() {
                       Rate games ({ratings.pending.length})
                     </button>
                   )}
+                  <CardStylePicker {...cardStyle} />
                   {/* Card view toggle */}
                   <button
                     onClick={toggleCardViewMode}
@@ -1372,6 +1376,12 @@ function GamingWorkspace() {
                   games={filteredGames}
                   allGames={games}
                   cardViewMode={cardViewMode}
+                  enhanced={cardStyle.enhanced ? {
+                    today, timeline: playTimeline, weeklyHours: settings.weeklyHours,
+                    entries: purchaseQueue.watchEntries, subscriptions: subscriptionGames,
+                    onPlan: planPurchase, onAsk: game => setCoach({ gameId: game.id }),
+                    onTimer: handleStartTimer, timerActive: !!liveSession.activeSession,
+                  } : undefined}
                   groupBySection={groupBySection}
                   onCardClick={(game) => setDetailGame(game)}
                   onLogTime={(game, date) => handleOpenPlayLog(game, date)}
@@ -2451,6 +2461,7 @@ function useStatPopover() {
 // ============================================================
 
 interface GameCardListProps {
+  enhanced?: CardSettings;
   games: GameWithMetrics[];
   allGames: Game[];
   cardViewMode: CardViewMode;
@@ -2473,6 +2484,7 @@ interface GameCardListProps {
 }
 
 function GameCardList({
+  enhanced,
   games,
   allGames,
   cardViewMode,
@@ -2551,7 +2563,10 @@ function GameCardList({
     const quickLog = (hours: number, date?: string) => onQuickLog(game, hours, date);
     return (
       <div key={game.id} className={animClass}>
-        {game.status === 'In Progress' ? (
+        {enhanced ? (
+          <EnhancedCard {...common} {...library} compact={cardViewMode === 'compact'} settings={enhanced}
+            onLog={() => onLogTime(game)} onQueue={() => onToggleQueue(game)} onComplete={() => onComplete(game)} />
+        ) : game.status === 'In Progress' ? (
           <NowPlayingCard {...common} onComplete={() => onComplete(game)} onQuickLog={quickLog} />
         ) : cardViewMode === 'poster' ? (
           <PosterCard {...common} {...library} onQuickLog={quickLog} />

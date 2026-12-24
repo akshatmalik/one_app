@@ -1,0 +1,100 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Gamepad2, Heart } from 'lucide-react';
+import type { GameWithMetrics } from '../hooks/useAnalytics';
+import type { Game, GameRanking, GameRecommendation, GameTier, PurchaseQueueEntry } from '../lib/types';
+import type { TimelineSegment } from '../lib/timeline-estimator';
+import { getCardMoodPulse, getCardRarity, getHeroNumber, getProgressRingData, getRelationshipStatus } from '../lib/calculations';
+import { ProgressRing } from './ProgressRing';
+
+export interface CardSettings {
+  today: string;
+  weeklyHours: number;
+  timeline: TimelineSegment[];
+  entries: PurchaseQueueEntry[];
+  subscriptions: GameRecommendation[];
+  onPlan: (game: Game) => void;
+  onAsk: (game: Game) => void;
+  onTimer: (game: GameWithMetrics) => void;
+  timerActive: boolean;
+}
+
+interface Props {
+  game: GameWithMetrics;
+  allGames: Game[];
+  settings: CardSettings;
+  compact: boolean;
+  tintColor?: string;
+  eloRanking?: GameRanking;
+  eloTierRank?: { tier: GameTier; rank: number };
+  gameTier?: GameTier;
+  aiQuip?: string;
+  sortBy: string;
+  isInQueue: boolean;
+  onClick: () => void;
+  onStartGame: () => void;
+  onLog: () => void;
+  onQueue: () => void;
+  onComplete: () => Promise<void>;
+}
+
+export function useCardStyle() {
+  const [enhanced, setEnhanced] = useState(true);
+  useEffect(() => {
+    try { setEnhanced(localStorage.getItem('ga-card-style') !== 'classic'); } catch { /* session only */ }
+  }, []);
+  function choose(next: boolean) {
+    setEnhanced(next);
+    try { localStorage.setItem('ga-card-style', next ? 'enhanced' : 'classic'); } catch { /* session only */ }
+  }
+  return { enhanced, choose };
+}
+
+export function CardStylePicker({ enhanced, choose }: ReturnType<typeof useCardStyle>) {
+  return <div aria-label="Card style" role="group" className="flex rounded-xl bg-white/5 p-1 text-xs">
+    {['Classic', 'Enhanced'].map((name, index) => <button key={name} aria-pressed={enhanced === !!index}
+      onClick={() => choose(!!index)} className="min-h-11 rounded-lg px-3 text-white/65 aria-pressed:bg-indigo-400/20 aria-pressed:text-indigo-100">{name}</button>)}
+  </div>;
+}
+
+export function EnhancedCard(props: Props) {
+  const { game, allGames, compact, tintColor, onClick, onLog, settings } = props;
+  const rarity = getCardRarity(game);
+  const relationship = getRelationshipStatus(game, allGames);
+  const pulse = getCardMoodPulse(game);
+  const ring = getProgressRingData(game, allGames);
+  const hero = getHeroNumber(game);
+  const playing = game.status === 'In Progress';
+  const wishlist = game.status === 'Wishlist';
+  const image = game.thumbnail
+    ? <img src={game.thumbnail} alt="" loading="lazy" className="size-full object-cover" />
+    : <Gamepad2 size={32} className="text-indigo-200/50" />;
+  return <article className={`relative isolate overflow-hidden rounded-2xl border bg-[#11131f] text-white ${rarity.borderClass || 'border-white/10'}`}>
+    <div aria-hidden className="pointer-events-none absolute inset-0 -z-10" style={{ background: `linear-gradient(125deg, ${tintColor ? tintColor+'25' : relationship.cardTint || '#818cf812'}, transparent 90%)` }} />
+    <button onClick={onClick} aria-label={`Open ${game.name}`} className={`relative flex w-full gap-3 p-3 text-left ${compact ? 'items-center' : 'min-h-36 items-end'}`}>
+      <span className={compact ? 'grid h-20 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-white/5' : 'absolute inset-0 -z-10 grid place-items-center'}>{image}</span>
+      {!compact && <span className="absolute inset-0 -z-10 bg-gradient-to-t from-[#11131f] via-[#11131f]/50 to-black/10" />}
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-1 text-[11px] font-medium text-indigo-100">
+          {game.isSpecial && <Heart size={13} className="fill-amber-300 text-amber-300" />}
+          {playing ? 'Playing' : game.status} {rarity.tier !== 'common' && ' · ' + rarity.label}
+        </span>
+        <span className="line-clamp-2 break-words text-base font-bold leading-tight">{game.name}</span>
+        <span className="mt-1 block truncate text-xs text-white/75">{[game.platform, game.genre, relationship.label].filter(Boolean).join(' · ')}</span>
+      </span>
+      <span className="flex shrink-0 flex-col items-center gap-1 text-center" title={ring.label}>
+        <ProgressRing progress={ring.progress} color={ring.color} size={56}>
+          <span className="text-sm font-bold tabular-nums">{hero.value}</span>
+        </ProgressRing>
+        <span className="text-[11px] text-white/75">{hero.label}</span>
+      </span>
+    </button>
+    <div className="flex gap-1.5 px-3 pb-3 text-xs font-medium [&_button]:min-h-11 [&_button]:flex-1 [&_button]:rounded-xl [&_button]:px-1">
+      {wishlist ? <button onClick={() => settings.onPlan(game)} className="bg-emerald-400/15 text-emerald-200">Plan purchase</button>
+        : <button onClick={onLog} className="bg-indigo-400/20 text-indigo-100">Log time</button>}
+      <button onClick={onClick} className="bg-white/5">Details</button>
+    </div>
+    <div className="h-0.5" title={pulse.label} style={{ background: pulse.color }} />
+  </article>;
+}
