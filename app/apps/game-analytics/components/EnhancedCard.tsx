@@ -1,20 +1,22 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Gamepad2, Heart } from 'lucide-react';
+import { Gamepad2, Heart, Trophy, Flame } from 'lucide-react';
 import type { GameWithMetrics } from '../hooks/useAnalytics';
 import type { Game, GameRanking, GameRecommendation, GameTier, PurchaseQueueEntry } from '../lib/types';
 import { formatReleaseDate } from '../lib/release-date';
 import { gameForecast, type TimelineSegment } from '../lib/timeline-estimator';
-import { getCardMoodPulse, getCardRarity, getRelationshipStatus, parseLocalDate } from '../lib/calculations';
+import { getGameStreak, getCardMoodPulse, getCardRarity, getRelationshipStatus, parseLocalDate } from '../lib/calculations';
 import { lenses, lensMetric, resolveLens, type Lens } from '../lib/card-lens';
 import { cardFace } from '../lib/card-face';
 import { CardPurchase } from './CardPurchase';
 import { cardPurchaseEntry } from '../lib/card-purchase';
+import type { CardRank } from '../lib/card-rank';
 import { CardHistory } from './CardHistory';
 import { ProgressRing } from './ProgressRing';
 
 export interface CardSettings {
+  standings: Map<string, CardRank>;
   lens: Lens;
   today: string;
   weeklyHours: number;
@@ -85,6 +87,10 @@ export function CardLenses({ lens, changeLens, sort }: ReturnType<typeof useCard
 
 export function EnhancedCard(props: Props) {
   const { game, allGames, compact, tintColor, onClick, onLog, settings } = props;
+  const rank = settings.standings.get(game.id);
+  const tier = props.eloTierRank?.tier ?? props.gameTier;
+  const streak = getGameStreak(game);
+  const wins = game.awards?.length ?? 0;
   const rarity = getCardRarity(game);
   const relationship = getRelationshipStatus(game, allGames);
   const pulse = getCardMoodPulse(game);
@@ -127,6 +133,13 @@ export function EnhancedCard(props: Props) {
           {game.isSpecial && <Heart size={13} className="fill-amber-300 text-amber-300" />}
           {playing ? 'Playing' : game.status} {rarity.tier !== 'common' && ' · ' + rarity.label}
         </span>
+        <span className="flex flex-wrap items-center gap-1 text-xs">
+          {(tier || rank) && <span className="rounded-md bg-violet-400/20 px-1.5 font-bold text-violet-100">
+            {tier}{rank && ' #' + rank.place}
+          </span>}
+          {wins > 0 ? <span className="inline-flex items-center gap-1 text-amber-200"><Trophy size={12} />{wins}</span>
+            : streak.isActive && streak.days > 1 && <span className="inline-flex items-center gap-1 text-orange-200"><Flame size={12} />{streak.days}d</span>}
+        </span>
         <span className="line-clamp-2 break-words text-base font-bold leading-tight">{game.name}</span>
         <span className="mt-1 block truncate text-xs text-white/75">{[game.platform, game.genre, relationship.label].filter(Boolean).join(' · ')}</span>
       </span>
@@ -138,6 +151,10 @@ export function EnhancedCard(props: Props) {
       </span>
     </button>
     <div className="px-3 pb-2 text-xs leading-relaxed text-white/80 tabular-nums">{hero.detail}</div>
+    {rank && lens === 'Rank' && <div className="px-3 pb-2 text-xs text-violet-200">
+      {rank.change != null && <span>Last battle {rank.change > 0 ? '+' : ''}{rank.change} Elo · </span>}
+      {rank.rival ? 'Closest rival · ' + rank.rival : 'All-time #' + rank.place}
+    </div>}
     {game.status === 'Wishlist' && <div className="mx-3 mb-2 rounded-lg bg-indigo-400/[0.07] px-2 py-1.5 empty:hidden">
       <CardPurchase game={game} games={allGames} entries={settings.entries} subscriptions={settings.subscriptions} today={settings.today} />
     </div>}
@@ -165,7 +182,7 @@ export function EnhancedCard(props: Props) {
     <div className="h-0.5" title={pulse.label} style={{ background: pulse.color }} />
     </fieldset>
     <div className={`card-flip-back flex flex-col overflow-hidden rounded-2xl border bg-[#101321] p-3 ${rarity.borderClass || 'border-white/10'}`}>
-      {flipped && <CardHistory game={game} allGames={allGames} onFlip={() => flip(false)} onOpen={onClick}
+      {flipped && <CardHistory game={game} allGames={allGames} onFlip={() => flip(false)} onOpen={onClick} rank={rank} tier={tier}
         purchase={game.status === 'Wishlist' ? cardPurchaseEntry(game, allGames, settings.entries) : undefined} />}
     </div>
     </div>

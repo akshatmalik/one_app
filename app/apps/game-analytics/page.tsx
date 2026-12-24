@@ -66,6 +66,7 @@ import { TimelineEstimatorTab } from './components/TimelineEstimatorTab';
 import { usePurchaseQueue } from './hooks/usePurchaseQueue';
 import { RatingStars } from './components/RatingStars';
 import { MomentumDots } from './components/MomentumDots';
+import { cardRanks } from './lib/card-rank';
 import { CardLenses, CardStylePicker, EnhancedCard, useCardStyle, type CardSettings } from './components/EnhancedCard';
 import { ProgressRing } from './components/ProgressRing';
 import { ExportPanel } from './components/ExportPanel';
@@ -242,8 +243,10 @@ function GamingWorkspace() {
     mutedCategories: alertsMutedCategories,
     toggleCategoryMute: toggleAlertCategoryMute,
   } = useAlerts(games, budgets, goals, user?.uid ?? null, alertsLiveSession, purchaseQueue.watchEntries);
-  const { rankings: allTimeRankings } = useRankings(user?.uid ?? null, 'all', 'all');
+  const { rankings: allTimeRankings, battles: allTimeBattles } = useRankings(user?.uid ?? null, 'all', 'all');
   const { assignments: allTimeTiers } = useTierAssignments(user?.uid ?? null, 'all');
+  const cardStandings = useMemo(() => cardRanks(games, allTimeRankings, allTimeBattles),
+    [games, allTimeRankings, allTimeBattles]);
   const eloByGameId = useMemo(() => {
     const map = new Map<string, GameRanking>();
     for (const r of allTimeRankings) map.set(r.gameId, r);
@@ -1378,7 +1381,7 @@ function GamingWorkspace() {
                   allGames={games}
                   cardViewMode={cardViewMode}
                   enhanced={cardStyle.enhanced ? {
-                    lens: cardStyle.lens, today, timeline: playTimeline, weeklyHours: settings.weeklyHours,
+                    standings: cardStandings, lens: cardStyle.lens, today, timeline: playTimeline, weeklyHours: settings.weeklyHours,
                     entries: purchaseQueue.watchEntries, subscriptions: subscriptionGames,
                     onPlan: planPurchase, onAsk: game => setCoach({ gameId: game.id }),
                     onTimer: handleStartTimer, timerActive: !!liveSession.activeSession,

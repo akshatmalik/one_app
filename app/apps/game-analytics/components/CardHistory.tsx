@@ -1,5 +1,8 @@
 'use client';
 
+import { useRef } from 'react';
+import { ShareButton } from './ShareButton';
+import type { CardRank } from '../lib/card-rank';
 import { ArrowUpRight, RotateCcw, Trophy } from 'lucide-react';
 import type { GameWithMetrics } from '../hooks/useAnalytics';
 import type { Game, PurchaseQueueEntry } from '../lib/types';
@@ -14,6 +17,8 @@ interface Props {
   onFlip: () => void;
   onOpen?: () => void;
   purchase?: PurchaseQueueEntry;
+  rank?: CardRank;
+  tier?: string;
 }
 
 const money = (amount: number) => '$' + amount.toFixed(2);
@@ -87,7 +92,8 @@ function PlayHistory({ game, allGames, today }: Pick<Props, 'game' | 'allGames'>
   );
 }
 
-export function CardHistory({ game, allGames, onFlip, onOpen, purchase }: Props) {
+export function CardHistory({ game, allGames, onFlip, onOpen, purchase, rank, tier }: Props) {
+  const keepsake = useRef<HTMLDivElement>(null);
   const today = toDateKey(new Date());
   const wishlist = game.status === 'Wishlist';
   return (
@@ -106,6 +112,18 @@ export function CardHistory({ game, allGames, onFlip, onOpen, purchase }: Props)
         className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain break-words text-xs leading-relaxed text-white/85 tabular-nums">
         {wishlist ? <WishlistHistory game={game} purchase={purchase} today={today} />
           : <PlayHistory game={game} allGames={allGames} today={today} />}
+        {!wishlist && <>
+          <div ref={keepsake} className="space-y-2 rounded-xl border border-indigo-300/25 bg-gradient-to-br from-[#272653] to-[#0c1323] p-4">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-indigo-200">OneApp · My collection</p>
+            <p className="text-lg font-bold text-white">{game.name}</p>
+            <p>{duration(game.totalHours)} played{game.rating > 0 && ' · ' + game.rating + '/10'}{tier && ' · Tier ' + tier}</p>
+            {rank && <p className="text-cyan-200">Elo #{rank.place}
+              {rank.genrePlace && ' · #' + rank.genrePlace + ' in ' + game.genre}
+              {rank.yearPlace && ' · #' + rank.yearPlace + ' among ' + game.endDate?.slice(0,4) + ' finishes'}</p>}
+            {!!game.awards?.length && <p className="text-amber-200">{game.awards.length} awards · {game.awards[0].categoryLabel}</p>}
+          </div>
+          <ShareButton targetRef={keepsake} filename="oneapp-collection" className="flex-wrap [&_button]:min-h-11" />
+        </>}
         {onOpen && <button type="button" onClick={onOpen} className="flex min-h-11 w-full items-center justify-center gap-1 rounded-lg bg-cyan-300/10 font-medium text-cyan-100">
           Details <ArrowUpRight size={14} />
         </button>}
