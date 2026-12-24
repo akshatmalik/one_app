@@ -2540,16 +2540,25 @@ function GameCardList({
     const eloRanking = eloByGameId.get(game.id);
     const gameTier = tierAssignments[game.id] as GameTier | undefined;
     const eloTierRank = eloTierRanks.get(game.id);
-    if (cardViewMode === 'poster') {
-      return (
-        <div key={game.id} className={animClass}>
-          <PosterCard game={game} allGames={allGames} idx={idx} onClick={() => onCardClick(game)} onQuickLog={(h, d) => onQuickLog(game, h, d)} onStartGame={() => onStartGame(game)} isInQueue={isInQueue(game.id)} sortBy={sortBy} tintColor={gameColors.get(game.id)} aiQuip={gameQuips[game.id]?.quip} eloRanking={eloRanking} gameTier={gameTier} eloTierRank={eloTierRank} />
-        </div>
-      );
-    }
+    const common = {
+      game, allGames, sortBy, eloRanking, gameTier, eloTierRank,
+      tintColor: gameColors.get(game.id), onClick: () => onCardClick(game),
+    };
+    const library = {
+      idx, aiQuip: gameQuips[game.id]?.quip, isInQueue: isInQueue(game.id),
+      onStartGame: () => onStartGame(game),
+    };
+    const quickLog = (hours: number, date?: string) => onQuickLog(game, hours, date);
     return (
       <div key={game.id} className={animClass}>
-        <CompactCard game={game} allGames={allGames} idx={idx} onClick={() => onCardClick(game)} onLogTime={(d) => onLogTime(game, d)} onToggleQueue={() => onToggleQueue(game)} onDelete={() => onDelete(game)} onStartGame={() => onStartGame(game)} isInQueue={isInQueue(game.id)} sortBy={sortBy} tintColor={gameColors.get(game.id)} aiQuip={gameQuips[game.id]?.quip} eloRanking={eloRanking} gameTier={gameTier} eloTierRank={eloTierRank} />
+        {game.status === 'In Progress' ? (
+          <NowPlayingCard {...common} onComplete={() => onComplete(game)} onQuickLog={quickLog} />
+        ) : cardViewMode === 'poster' ? (
+          <PosterCard {...common} {...library} onQuickLog={quickLog} />
+        ) : (
+          <CompactCard {...common} {...library} onLogTime={date => onLogTime(game, date)}
+            onToggleQueue={() => onToggleQueue(game)} onDelete={() => onDelete(game)} />
+        )}
       </div>
     );
   };
@@ -2569,11 +2578,7 @@ function GameCardList({
               <span className="text-[10px] text-white/20">{nowPlayingGames.length}</span>
             </div>
             <div className="space-y-3">
-              {nowPlayingGames.map(g => (
-                <div key={g.id} className={`game-card-animate${enteringCards.has(g.id) ? ' game-card-enter' : ''}`}>
-                  <NowPlayingCard game={g} onComplete={() => onComplete(g)} allGames={allGames} onClick={() => onCardClick(g)} onQuickLog={(h, d) => onQuickLog(g, h, d)} sortBy={sortBy} tintColor={gameColors.get(g.id)} eloRanking={eloByGameId.get(g.id)} gameTier={tierAssignments[g.id] as GameTier | undefined} eloTierRank={eloTierRanks.get(g.id)} />
-                </div>
-              ))}
+              {nowPlayingGames.map(renderCard)}
             </div>
           </div>
         )}
@@ -2612,11 +2617,7 @@ function GameCardList({
             <span className="text-[10px] text-white/20">{nowPlayingGames.length}</span>
           </div>
           <div className="space-y-3">
-            {nowPlayingGames.map(g => (
-              <div key={g.id} className={`game-card-animate${enteringCards.has(g.id) ? ' game-card-enter' : ''}`}>
-                <NowPlayingCard game={g} onComplete={() => onComplete(g)} allGames={allGames} onClick={() => onCardClick(g)} onQuickLog={(h, d) => onQuickLog(g, h, d)} eloRanking={eloByGameId.get(g.id)} gameTier={tierAssignments[g.id] as GameTier | undefined} />
-              </div>
-            ))}
+            {nowPlayingGames.map(renderCard)}
           </div>
         </div>
       )}
