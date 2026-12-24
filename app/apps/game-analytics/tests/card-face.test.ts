@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { GameWithMetrics } from '../hooks/useAnalytics';
-import { cardFace } from '../lib/card-face';
+import { cardFace, cardSwipe } from '../lib/card-face';
 
 const today = '2026-06-01';
 const game = { status: 'In Progress', totalHours: 3, expectedHours: 12 } as GameWithMetrics;
@@ -21,4 +21,12 @@ test('remaining sessions need at least two real logs, ignoring future sessions',
   const logs = [today, '2026-05-31', '2027-01-01'].map((date, i) => ({ id:String(i), date, hours:i+1 }));
   assert.equal(cardFace({...game, playLogs:logs}, today).sessionsLeft, 6);
   assert.equal(cardFace({...game, playLogs:logs.slice(1)}, today).sessionsLeft, null);
+});
+
+test('vertical scroll and small movements do not trigger card actions', () => {
+  assert.equal(cardSwipe(90, 70, true), null);
+  assert.equal(cardSwipe(20, 5, true), null);
+  assert.equal(cardSwipe(90, 5, true), 'log');
+  assert.equal(cardSwipe(-90, 5, true), 'flip');
+  assert.equal(cardSwipe(90, 5, false), 'flip');
 });

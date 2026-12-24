@@ -1,5 +1,7 @@
 'use client';
 
+import { GameArtwork } from './GameArtwork';
+
 import { useState } from 'react';
 import {
   ExternalLink, Check, Trash2, ChevronDown, ChevronUp, GripVertical,
@@ -227,8 +229,7 @@ export function BuyQueueCard({ entry, allGames, onUpdate, onMarkPurchased, onDel
       {/* Header — compact thumbnail or icon, name + date badges */}
       {entry.thumbnail ? (
         <div className="relative h-14 overflow-hidden">
-          <img src={entry.thumbnail} alt={entry.gameName} className="w-full h-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#12121a] via-[#12121a]/60 to-transparent" />
+          <GameArtwork src={entry.thumbnail} poster />
           {upcoming && countdown && days !== null && (
             <div className={clsx(
               'absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold flex items-center gap-1',

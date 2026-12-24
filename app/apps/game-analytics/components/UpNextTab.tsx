@@ -698,6 +698,7 @@ export function UpNextTab({
 
                     {/* Game Card */}
                     <QueueGameCard
+                      onOpen={() => onOpenGame(game.id)}
                       game={game}
                       position={index + 1}
                       isHero={isHero}

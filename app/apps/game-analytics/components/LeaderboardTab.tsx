@@ -1,5 +1,7 @@
 'use client';
 
+import { GameArtwork } from './GameArtwork';
+
 import { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Star, Clock, DollarSign, TrendingUp, Zap, Frown, Trophy, Medal,
@@ -163,11 +165,7 @@ function PodiumCard({ game, rank, category }: { game: GameWithMetrics; rank: 1 |
         {rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉'} {tier.label}
       </div>
       <div className="mt-2 mb-2 w-14 h-14 rounded-lg overflow-hidden bg-white/5 flex-shrink-0">
-        {game.thumbnail ? (
-          <img src={game.thumbnail} alt={game.name} className="w-full h-full object-cover" />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-2xl">🎮</div>
-        )}
+        <GameArtwork src={game.thumbnail} />
       </div>
       <p className="text-[11px] font-semibold text-white/90 text-center leading-tight line-clamp-2 mb-1">{game.name}</p>
       {value != null && <span className={clsx('text-sm font-bold', tier.text)}>{category.formatValue(value)}</span>}
@@ -295,11 +293,7 @@ function BattleCard({ game, ranking, onPick, disabled, isWinner, isLoser }: Batt
     >
       {/* Thumbnail */}
       <div className="w-20 h-20 rounded-xl overflow-hidden bg-white/5 flex-shrink-0">
-        {game.thumbnail ? (
-          <img src={game.thumbnail} alt={game.name} className="w-full h-full object-cover" />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-4xl">🎮</div>
-        )}
+        <GameArtwork src={game.thumbnail} />
       </div>
 
       {/* Name */}

@@ -1384,7 +1384,11 @@ function GamingWorkspace() {
                     standings: cardStandings, lens: cardStyle.lens, today, timeline: playTimeline, weeklyHours: settings.weeklyHours,
                     entries: purchaseQueue.watchEntries, subscriptions: subscriptionGames,
                     onPlan: planPurchase, onAsk: game => setCoach({ gameId: game.id }),
-                    onTimer: handleStartTimer, timerActive: !!liveSession.activeSession,
+                    onTimer: handleStartTimer, onCompare: setCompareGame,
+                    timer: liveSession.activeSession ? {
+                      id: liveSession.activeSession.gameId, paused: liveSession.isPaused,
+                      minutes: Math.floor(liveSession.elapsedMs / 60000),
+                    } : undefined,
                   } : undefined}
                   groupBySection={groupBySection}
                   onCardClick={(game) => setDetailGame(game)}

@@ -1,14 +1,16 @@
 'use client';
 
+import { GameArtwork } from './GameArtwork';
+
 import { useEffect, useRef, useState } from 'react';
-import { Gamepad2, Heart, Trophy, Flame } from 'lucide-react';
+import { Heart, Trophy, Flame } from 'lucide-react';
 import type { GameWithMetrics } from '../hooks/useAnalytics';
 import type { Game, GameRanking, GameRecommendation, GameTier, PurchaseQueueEntry } from '../lib/types';
 import { formatReleaseDate } from '../lib/release-date';
 import { gameForecast, type TimelineSegment } from '../lib/timeline-estimator';
 import { getGameStreak, getCardMoodPulse, getCardRarity, getRelationshipStatus, parseLocalDate } from '../lib/calculations';
 import { lenses, lensMetric, resolveLens, type Lens } from '../lib/card-lens';
-import { cardFace } from '../lib/card-face';
+import { cardFace, cardSwipe } from '../lib/card-face';
 import { CardPurchase } from './CardPurchase';
 import { cardPurchaseEntry } from '../lib/card-purchase';
 import type { CardRank } from '../lib/card-rank';
@@ -27,7 +29,8 @@ export interface CardSettings {
   onPlan: (game: Game) => void;
   onAsk: (game: Game) => void;
   onTimer: (game: GameWithMetrics) => void;
-  timerActive: boolean;
+  onCompare: (game: GameWithMetrics) => void;
+  timer?: { id: string; paused: boolean; minutes: number };
 }
 
 interface Props {
@@ -59,7 +62,8 @@ export function useCardStyle() {
   useEffect(() => {
     try {
       setEnhanced(localStorage.getItem('ga-card-style') !== 'classic');
-      const saved = lenses.find(item => item === localStorage.getItem('ga-card-lens'));
+      const preference = localStorage.getItem('ga-card-lens');
+      const saved = lenses.find(item => item === preference);
       if (saved) setLens(saved);
     } catch { /* session only */ }
   }, []);
@@ -116,19 +120,42 @@ export function EnhancedCard(props: Props) {
     setFinishing(true);
     try { await props.onComplete(); } finally { setFinishing(false); }
   }
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const suppressClick = useRef(false);
+  const timer = settings.timer?.id === game.id ? settings.timer : undefined;
   const playing = game.status === 'In Progress';
-  const image = game.thumbnail
-    ? <img src={game.thumbnail} alt="" loading="lazy" className="size-full object-cover" />
-    : <Gamepad2 size={32} className="text-indigo-200/50" />;
   return <div ref={card} className="card-flip-container" onKeyDown={event => {
     if (flipped && event.key === 'Escape') { event.stopPropagation(); flip(false); }
   }}>
     <div className={`card-flip-inner motion-reduce:!transition-none ${flipped ? 'flipped' : ''}`}>
     <fieldset aria-hidden={flipped} disabled={flipped} className={`card-flip-front min-w-0 relative isolate overflow-hidden rounded-2xl border bg-[#11131f] text-white ${rarity.borderClass || 'border-white/10'}`}>
     <div aria-hidden className="pointer-events-none absolute inset-0 -z-10" style={{ background: `linear-gradient(125deg, ${tintColor ? tintColor+'25' : relationship.cardTint || '#818cf812'}, transparent 90%)` }} />
-    <button onClick={onClick} aria-label={`Open ${game.name}`} className={`relative flex w-full gap-3 p-3 text-left ${compact ? 'items-center' : 'min-h-36 items-end'}`}>
-      <span className={compact ? 'grid h-20 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-white/5' : 'absolute inset-0 -z-10 grid place-items-center'}>{image}</span>
-      {!compact && <span className="absolute inset-0 -z-10 bg-gradient-to-t from-[#11131f] via-[#11131f]/50 to-black/10" />}
+    <button
+      onPointerDown={e => {
+        suppressClick.current = false;
+        touch.current = e.pointerType === 'touch' && e.isPrimary ? { x:e.clientX, y:e.clientY } : null;
+      }}
+      onPointerCancel={() => { touch.current = null; }}
+      onPointerUp={e => {
+        const origin = touch.current;
+        touch.current = null;
+        if (!origin) return;
+        const action = cardSwipe(e.clientX - origin.x, e.clientY - origin.y, hero.actions === 'playing');
+        if (!action) return;
+        suppressClick.current = true;
+        if (action === 'log') onLog();
+        else flip(true);
+      }}
+      onContextMenu={e => {
+        e.preventDefault();
+        touch.current = null;
+        suppressClick.current = true;
+        onClick();
+      }}
+      onClick={e => { if (!suppressClick.current || e.detail === 0) onClick(); }}
+      aria-label={`Open ${game.name}`} className={`relative touch-pan-y touch-pinch-zoom select-none flex w-full gap-3 p-3 text-left ${compact ? 'items-center' : 'min-h-36 items-end'}`}>
+      {compact ? <GameArtwork src={game.thumbnail} className="h-20 w-16 rounded-xl" />
+        : <span className="absolute inset-0 -z-10"><GameArtwork src={game.thumbnail} poster /></span>}
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-1 text-[11px] font-medium text-indigo-100">
           {game.isSpecial && <Heart size={13} className="fill-amber-300 text-amber-300" />}
@@ -151,7 +178,7 @@ export function EnhancedCard(props: Props) {
         <span className="text-[11px] text-white/75">{hero.label}</span>
       </span>
     </button>
-    <div className="px-3 pb-2 text-xs leading-relaxed text-white/80 tabular-nums">{hero.detail}</div>
+    {hero.detail && <div className="px-3 pb-2 text-xs leading-relaxed text-white/80 tabular-nums">{hero.detail}</div>}
     {rank && lens === 'Rank' && <div className="px-3 pb-2 text-xs text-violet-200">
       {rank.change != null && <span>Last battle {rank.change > 0 ? '+' : ''}{rank.change} Elo · </span>}
       {rank.rival ? 'Closest rival · ' + rank.rival : 'All-time #' + rank.place}
@@ -172,13 +199,14 @@ export function EnhancedCard(props: Props) {
     <div className="flex gap-1.5 px-3 pb-3 text-xs font-medium [&_button]:min-h-11 [&_button]:flex-1 [&_button]:rounded-xl [&_button]:px-1">
       {hero.actions === 'purchase' && <button onClick={() => settings.onPlan(game)} className="bg-emerald-400/15 text-emerald-200">Plan purchase</button>}
       {hero.actions === 'playing' && <>
-        <button onClick={() => settings.onTimer(game)} disabled={settings.timerActive} className="bg-indigo-400/20 text-indigo-100 disabled:opacity-50">{settings.timerActive ? 'Timer active' : 'Timer'}</button>
+        <button onClick={() => settings.onTimer(game)} disabled={!!settings.timer} className="bg-indigo-400/20 text-indigo-100 disabled:opacity-50">{timer ? (timer.paused ? 'Paused ' : 'Live ') + timer.minutes + 'm' : settings.timer ? 'Timer busy' : 'Timer'}</button>
         <button onClick={onLog} className="bg-white/5">Log time</button>
         <button onClick={finish} disabled={finishing} className="bg-emerald-400/10 text-emerald-200">Finish</button>
       </>}
       {hero.actions === 'start' && <button onClick={props.onStartGame} className="bg-indigo-400/20 text-indigo-100">{game.status === 'Pick Up Later' ? 'Resume' : 'Start'}</button>}
       {(hero.actions === 'start' || hero.actions === 'deferred') &&
         <button onClick={props.onQueue} aria-pressed={props.isInQueue} className="bg-white/5 aria-pressed:text-cyan-200">{props.isInQueue ? 'Unqueue' : 'Up Next'}</button>}
+      {hero.actions === 'history' && <button onClick={() => settings.onCompare(game)} className="bg-indigo-400/15 text-indigo-100">Compare</button>}
       {hero.actions !== 'playing' && <button onClick={onClick} className="bg-white/5">Details</button>}
       <button ref={flipButton} onClick={() => flip(true)} aria-label={`Flip ${game.name} to history`} className="bg-white/5 text-indigo-200">Flip</button>
     </div>

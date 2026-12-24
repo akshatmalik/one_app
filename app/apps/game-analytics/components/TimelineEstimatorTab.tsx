@@ -1,5 +1,7 @@
 'use client';
 
+import { GameArtwork } from './GameArtwork';
+
 import { useState, useMemo, useCallback } from 'react';
 import {
   CalendarClock, ShoppingCart, Sparkles, Loader2,
@@ -287,9 +289,7 @@ export function TimelineEstimatorTab({
           <div className="grid sm:grid-cols-2 gap-2">
             {interim.map(s => (
               <div key={s.game.id} className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.02] border border-white/5">
-                {s.game.thumbnail && (
-                  <img src={s.game.thumbnail} alt={s.game.name} className="w-10 h-10 rounded-lg object-cover shrink-0" loading="lazy" />
-                )}
+                <GameArtwork src={s.game.thumbnail} className="size-11 rounded-lg" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-white/90 truncate">{s.game.name}</p>
                   <p className="text-[11px] text-white/40">
@@ -363,9 +363,7 @@ export function TimelineEstimatorTab({
           <div className="space-y-2">
             {purchaseCalendar.map(row => (
               <div key={row.id} className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.02] border border-white/5">
-                {row.thumbnail && (
-                  <img src={row.thumbnail} alt={row.name} className="w-10 h-10 rounded-lg object-cover shrink-0" loading="lazy" />
-                )}
+                <GameArtwork src={row.thumbnail} className="size-11 rounded-lg" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <p className="text-sm font-medium text-white/90 truncate">{row.name}</p>

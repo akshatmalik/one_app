@@ -28,7 +28,7 @@ export function cardFace(game: GameWithMetrics, today: string) {
     };
     if (game.status === 'Not Started') return {
       value: length ? formatSessionDuration(length) : '—', label: 'est. length',
-      detail: deferred ? 'Play from ' + formatReleaseDate(game.playNotBefore!) : game.queuePosition != null ? 'Up Next · #' + game.queuePosition : 'Available in Library',
+      detail: game.queuePosition != null ? 'Up Next · #' + game.queuePosition : deferred ? 'On hold' : 'Available in Library',
     };
     return {
       ...(progress != null ? { value: progress + '%', label: 'est. progress' } : played),
@@ -38,4 +38,10 @@ export function cardFace(game: GameWithMetrics, today: string) {
   const sessionsLeft = length > game.totalHours && history.sessions >= 2 && !finished && game.status !== 'Wishlist'
     ? Math.ceil((length - game.totalHours) / history.average) : null;
   return { ...overview(), actions, sessionsLeft, progress: completed ? 100 : finished || game.status === 'Wishlist' ? null : progress };
+}
+
+/** Only intentional horizontal swipes open a panel. Neither direction writes data. */
+export function cardSwipe(dx: number, dy: number, canLog: boolean) {
+  if (Math.abs(dy) > 30 || Math.abs(dx) < 72) return null;
+  return dx > 0 && canLog ? 'log' : 'flip';
 }

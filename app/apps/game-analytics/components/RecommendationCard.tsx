@@ -1,5 +1,7 @@
 'use client';
 
+import { GameArtwork } from './GameArtwork';
+
 import { useState } from 'react';
 import { Bookmark, Heart, Check, X, Star, Eye, Clock, Flame, TrendingUp, Sparkles } from 'lucide-react';
 import { GameRecommendation, RecommendationCategory } from '../lib/types';
@@ -75,19 +77,7 @@ export function RecommendationCard({
           ? 'h-36 sm:h-44 from-cyan-900/30 to-blue-900/30'
           : 'h-32 sm:h-40 from-purple-900/30 to-blue-900/30'
       )}>
-        {recommendation.thumbnail ? (
-          <img
-            src={recommendation.thumbnail}
-            alt={recommendation.gameName}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center">
-            <span className="text-4xl opacity-20">🎮</span>
-          </div>
-        )}
-        {/* Gradient overlay */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+        <GameArtwork src={recommendation.thumbnail} poster />
 
         {/* Countdown badge for upcoming games */}
         {isUpcoming && daysUntil !== null && (

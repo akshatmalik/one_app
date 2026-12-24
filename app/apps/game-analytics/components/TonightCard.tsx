@@ -1,9 +1,10 @@
 'use client';
 
+import { MiniGame } from './GameArtwork';
+
 import { playHistory } from '../lib/continue-playing';
 import { toDateKey } from '../lib/calculations';
-import Image from 'next/image';
-import { ChevronRight, Gamepad2, Moon, Play, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { Moon, Play, SlidersHorizontal, Sparkles } from 'lucide-react';
 import type { GameWithMetrics } from '../hooks/useAnalytics';
 import type { TonightPick } from '../lib/tonight';
 
@@ -24,24 +25,10 @@ export function TonightPickDetails({ pick, onOpenGame, onAskCoach, onStartTimer,
   return (
     <div className="flex flex-wrap items-center gap-3">
       <div className="min-w-0 flex-[1_1_19rem]">
-        <button
-          onClick={() => onOpenGame(game)}
-          className="group flex w-full items-center gap-3 text-left rounded-lg"
-          aria-label={`Open ${game.name}`}
-        >
-          {game.thumbnail ? (
-            <Image unoptimized width={64} height={64} className="size-16 shrink-0 rounded-xl object-cover" src={game.thumbnail} alt="" />
-          ) : (
-            <span className="grid size-16 shrink-0 place-items-center rounded-xl bg-indigo-400/10 text-indigo-300"><Gamepad2 size={26} /></span>
-          )}
-          <span className="min-w-0">
-            <span className="flex items-center gap-1 font-semibold text-white group-hover:text-indigo-200">
-              <span className="truncate">{game.name}</span><ChevronRight size={15} className="shrink-0 text-indigo-300" />
-            </span>
-            <span className="block text-xs leading-5 text-indigo-200">{pick.reason}</span>
-            <span className="block text-xs leading-5 text-white/65">{pick.fit} · {pick.chemistryGrade} chemistry</span>
-          </span>
-        </button>
+        <MiniGame game={game} onOpen={() => onOpenGame(game)} large>
+          <span className="block text-xs leading-5 text-indigo-200">{pick.reason}</span>
+          <span className="block text-xs leading-5 text-white/65">{pick.fit} · {pick.chemistryGrade} chemistry</span>
+        </MiniGame>
         {(recent || game.totalHours > 0 || game.expectedHours) && (
           <p className="mt-2 text-xs leading-5 text-white/65">
             {recent && <span className="text-indigo-200">{recent} · </span>}{progress}
