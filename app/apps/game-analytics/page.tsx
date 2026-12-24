@@ -66,7 +66,7 @@ import { TimelineEstimatorTab } from './components/TimelineEstimatorTab';
 import { usePurchaseQueue } from './hooks/usePurchaseQueue';
 import { RatingStars } from './components/RatingStars';
 import { MomentumDots } from './components/MomentumDots';
-import { CardStylePicker, EnhancedCard, useCardStyle, type CardSettings } from './components/EnhancedCard';
+import { CardLenses, CardStylePicker, EnhancedCard, useCardStyle, type CardSettings } from './components/EnhancedCard';
 import { ProgressRing } from './components/ProgressRing';
 import { ExportPanel } from './components/ExportPanel';
 import { ImportModal } from './components/ImportModal';
@@ -1351,6 +1351,7 @@ function GamingWorkspace() {
           {/* Tab Content */}
           {tabMode === 'games' && (
             <>
+              {cardStyle.enhanced && filteredGames.length > 0 && <CardLenses {...cardStyle} sort={sortBy} />}
               {games.length === 0 ? (
                 <div className="text-center py-16">
                   <Gamepad2 size={48} className="mx-auto mb-4 text-white/10" />
@@ -1377,7 +1378,7 @@ function GamingWorkspace() {
                   allGames={games}
                   cardViewMode={cardViewMode}
                   enhanced={cardStyle.enhanced ? {
-                    today, timeline: playTimeline, weeklyHours: settings.weeklyHours,
+                    lens: cardStyle.lens, today, timeline: playTimeline, weeklyHours: settings.weeklyHours,
                     entries: purchaseQueue.watchEntries, subscriptions: subscriptionGames,
                     onPlan: planPurchase, onAsk: game => setCoach({ gameId: game.id }),
                     onTimer: handleStartTimer, timerActive: !!liveSession.activeSession,

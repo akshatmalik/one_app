@@ -7,10 +7,12 @@ import type { Game, GameRanking, GameRecommendation, GameTier, PurchaseQueueEntr
 import { formatReleaseDate } from '../lib/release-date';
 import { gameForecast, type TimelineSegment } from '../lib/timeline-estimator';
 import { getCardMoodPulse, getCardRarity, getRelationshipStatus, parseLocalDate } from '../lib/calculations';
+import { lenses, lensMetric, resolveLens, type Lens } from '../lib/card-lens';
 import { cardFace } from '../lib/card-face';
 import { ProgressRing } from './ProgressRing';
 
 export interface CardSettings {
+  lens: Lens;
   today: string;
   weeklyHours: number;
   timeline: TimelineSegment[];
@@ -42,15 +44,24 @@ interface Props {
 }
 
 export function useCardStyle() {
+  const [lens, setLens] = useState<Lens>('Auto');
+  function changeLens(next: Lens) {
+    setLens(next);
+    try { localStorage.setItem('ga-card-lens', next); } catch { /* session only */ }
+  }
   const [enhanced, setEnhanced] = useState(true);
   useEffect(() => {
-    try { setEnhanced(localStorage.getItem('ga-card-style') !== 'classic'); } catch { /* session only */ }
+    try {
+      setEnhanced(localStorage.getItem('ga-card-style') !== 'classic');
+      const saved = lenses.find(item => item === localStorage.getItem('ga-card-lens'));
+      if (saved) setLens(saved);
+    } catch { /* session only */ }
   }, []);
   function choose(next: boolean) {
     setEnhanced(next);
     try { localStorage.setItem('ga-card-style', next ? 'enhanced' : 'classic'); } catch { /* session only */ }
   }
-  return { enhanced, choose };
+  return { enhanced, choose, lens, changeLens };
 }
 
 export function CardStylePicker({ enhanced, choose }: ReturnType<typeof useCardStyle>) {
@@ -60,14 +71,26 @@ export function CardStylePicker({ enhanced, choose }: ReturnType<typeof useCardS
   </div>;
 }
 
+export function CardLenses({ lens, changeLens, sort }: ReturnType<typeof useCardStyle> & { sort: string }) {
+  return <div role="group" aria-label="Card lens" className="mb-3 flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain text-xs">
+    {lenses.map(item => <button key={item} aria-pressed={lens === item} onClick={() => changeLens(item)}
+      className="min-h-11 shrink-0 rounded-xl bg-white/5 px-3 text-white/70 aria-pressed:bg-cyan-400/15 aria-pressed:text-cyan-100">
+      {item === 'Auto' ? 'Auto · ' + resolveLens(item, sort) : item}
+    </button>)}
+  </div>;
+}
+
 export function EnhancedCard(props: Props) {
   const { game, allGames, compact, tintColor, onClick, onLog, settings } = props;
   const rarity = getCardRarity(game);
   const relationship = getRelationshipStatus(game, allGames);
   const pulse = getCardMoodPulse(game);
-  const hero = cardFace(game, settings.today);
-  const forecast = (game.status === 'In Progress' || props.isInQueue)
+  const face = cardFace(game, settings.today);
+  const lens = resolveLens(settings.lens, props.sortBy);
+  const forecast = (game.status === 'In Progress' || props.isInQueue || lens === 'Plan')
     ? gameForecast(game, settings.timeline, settings.weeklyHours, parseLocalDate(settings.today), allGames) : null;
+  const metric = lensMetric(lens, game, settings.today, forecast, props.eloRanking);
+  const hero = { ...face, ...metric, detail: metric?.detail ?? face.detail };
   const [finishing, setFinishing] = useState(false);
   async function finish() {
     setFinishing(true);
@@ -92,7 +115,7 @@ export function EnhancedCard(props: Props) {
       </span>
       <span className="flex shrink-0 flex-col items-center gap-1 text-center" title={hero.progress == null ? undefined : hero.progress + '% progress'}>
         <ProgressRing progress={hero.progress ?? 0} color={playing ? '#67e8f9' : '#a5b4fc'} size={56}>
-          <span className="text-sm font-bold tabular-nums">{hero.value}</span>
+          <span className={hero.value.length > 5 ? "text-xs font-bold tabular-nums" : "text-sm font-bold tabular-nums"}>{hero.value}</span>
         </ProgressRing>
         <span className="text-[11px] text-white/75">{hero.label}</span>
       </span>
