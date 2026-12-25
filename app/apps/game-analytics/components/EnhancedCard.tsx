@@ -58,10 +58,10 @@ export function useCardStyle() {
     setLens(next);
     try { localStorage.setItem('ga-card-lens', next); } catch { /* session only */ }
   }
-  const [enhanced, setEnhanced] = useState(true);
+  const [enhanced, setEnhanced] = useState(false);
   useEffect(() => {
     try {
-      setEnhanced(localStorage.getItem('ga-card-style') !== 'classic');
+      setEnhanced(localStorage.getItem('ga-card-style') === 'enhanced');
       const preference = localStorage.getItem('ga-card-lens');
       const saved = lenses.find(item => item === preference);
       if (saved) setLens(saved);
