@@ -178,19 +178,10 @@
 /* The story shares its artwork and type with the launcher, including when
    opened directly from the timeline. Keep navigation out of the export. */
 .rw-story {--display:'Bungee',Impact,sans-serif;--pixel:'Press Start 2P',monospace;--gold:#ffdc7c; font-family:'Space Grotesk',sans-serif}
-.rw-story-controls {position:absolute;z-index:10;top:12px;left:50%;transform:translateX(-50%); width:min(760px,94%);display:flex;align-items:center;gap:12px;justify-content:space-between}
-.rw-story-controls>button {display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#14122ce6;border:1px solid #ffffff33; min-width:40px;height:40px;border-radius:12px;font-size:14px;font-weight:bold;padding:0 10px}
-.rw-story .rw-story-controls>button:disabled {opacity:.35;cursor:default}
-.rw-track {display:flex;flex:1;gap:3px}
-.rw-track button {height:34px;flex:1}
-.rw-track i {display:block;height:5px;background:#ffffff55;border-radius:4px}
-.rw-track .current {background:var(--gold)}
-.rw-track .past {background:#ff8cc9}
-.rw-story-bottom {top:auto;bottom:max(14px,env(safe-area-inset-bottom));font-weight:bold; width:min(440px,90%)}
 .rw-story-page {height:100%;width:100%;position:relative;isolation:isolate;background:#100d24;overflow:hidden}
 .rw-story-page>.rw-world {z-index:-1}
 .rw-slide-content {height:100%;width:100%;display:flex;align-items:safe center;justify-content:center;
-  overflow-y:auto; padding:68px 16px 82px; background:linear-gradient(#09051acc,#0d0921ea 38%,#0b091ce6 70%,#08051acc)}
+  overflow-y:auto; padding:calc(68px + env(safe-area-inset-top)) 16px calc(82px + env(safe-area-inset-bottom)); background:linear-gradient(#09051acc,#0d0921ea 38%,#0b091ce6 70%,#08051acc)}
 .rw-slide-content.opening {background:linear-gradient(#0b09197a,#10052b36 35%,#0c0625dc 80%,#09041de6)}
 .rw-slide-content .text-white\/30,.rw-slide-content .text-white\/40,.rw-slide-content .text-white\/20 {color:#d6d1e6}
 .rw-slide-content .uppercase.tracking-widest {color:var(--gold);font:400 clamp(14px,4vw,20px)/1.3 var(--display);letter-spacing:.02em}

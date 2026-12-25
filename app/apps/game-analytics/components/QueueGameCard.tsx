@@ -1,5 +1,7 @@
 'use client';
 
+import { GameArtwork } from './GameArtwork';
+
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, X, CheckCircle2, PlayCircle, Calendar, XCircle, Clock, TrendingDown, Zap, Play, PauseCircle } from 'lucide-react';
@@ -16,13 +18,14 @@ interface QueueGameCardProps {
   weeklyPace?: number;       // avg hours/week over last 4 weeks
   allGames?: Game[];
   onRemove: () => void;
+  onOpen: () => void;
   onLogTime?: () => void;
   onStartGame?: () => void;  // sets status → In Progress + stamps start date
 }
 
 export function QueueGameCard({
   game, position, isHero, estimatedHoursAway, weeklyPace = 0,
-  allGames = [], onRemove, onLogTime, onStartGame,
+  allGames = [], onOpen, onRemove, onLogTime, onStartGame,
 }: QueueGameCardProps) {
   const {
     attributes, listeners, setNodeRef, transform, transition, isDragging,
@@ -129,12 +132,7 @@ export function QueueGameCard({
       >
         {/* Hero Banner */}
         <div className="relative overflow-hidden rounded-t-2xl">
-          {game.thumbnail && (
-            <div className="relative h-32 sm:h-40">
-              <img src={game.thumbnail} alt={game.name} className="w-full h-full object-cover opacity-40" loading="lazy" />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0a0a0f] via-[#0a0a0f]/80 to-transparent" />
-            </div>
-          )}
+          <GameArtwork src={game.thumbnail} poster className="h-36 w-full sm:h-40" />
 
           <div className="absolute top-3 left-3 flex items-center gap-2">
             <button
@@ -159,7 +157,7 @@ export function QueueGameCard({
           </button>
 
           <div className="absolute bottom-0 left-0 right-0 p-4">
-            <h3 className="text-lg font-bold text-white mb-1">{game.name}</h3>
+            <h3 className="text-lg font-bold text-white"><button onClick={onOpen} className="min-h-11 text-left line-clamp-2">{game.name}</button></h3>
             <div className="flex items-center gap-3 flex-wrap">
               {game.platform && <span className="text-[10px] px-2 py-0.5 bg-white/10 backdrop-blur-sm rounded text-white/60">{game.platform}</span>}
               {game.genre && <span className="text-[10px] px-2 py-0.5 bg-white/10 backdrop-blur-sm rounded text-white/60">{game.genre}</span>}
@@ -288,17 +286,14 @@ export function QueueGameCard({
           {position}
         </div>
 
-        {/* Thumbnail */}
-        {game.thumbnail && (
-          <div className="shrink-0">
-            <img src={game.thumbnail} alt={game.name} className="w-14 h-14 object-cover rounded-lg" loading="lazy" />
-          </div>
-        )}
+        <button onClick={onOpen} aria-label={`Open ${game.name}`} className="shrink-0 rounded-xl">
+          <GameArtwork src={game.thumbnail} className="size-12 rounded-xl" />
+        </button>
 
         {/* Game Info */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-0.5">
-            <h3 className="text-sm font-medium text-white/90 truncate">{game.name}</h3>
+            <h3 className="min-w-0 truncate text-sm font-semibold text-white"><button onClick={onOpen} className="block w-full truncate text-left">{game.name}</button></h3>
             {shelfLife.level !== 'fresh' && game.status !== 'Completed' && (
               <span
                 className="dust-float text-[10px] px-1.5 py-0.5 rounded font-medium shrink-0"

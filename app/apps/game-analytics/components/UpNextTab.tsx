@@ -28,16 +28,15 @@ import { SuggestedNextRail } from './SuggestedNextRail';
 import { WeeklyPlanPanel } from './WeeklyPlanPanel';
 import { GameWithMetrics } from '../hooks/useAnalytics';
 import { useQueuePreferences } from '../hooks/useQueuePreferences';
-import { useWeeklyPlan } from '../hooks/useWeeklyPlan';
+import type { useWeeklyPlan } from '../hooks/useWeeklyPlan';
 import { Game, PurchaseQueueEntry } from '../lib/types';
 import {
-  getQueueSmartChirps, getQueueRivalry, getEstimatedHoursToReach,
+  parseLocalDate, getQueueSmartChirps, getQueueRivalry, getEstimatedHoursToReach,
   buildQueueAIContext, SmartChirp, RivalryData, getUserGamingPace,
 } from '../lib/calculations';
 import {
-  buildPlaythroughTimeline, detectGap, UpcomingRelease,
+  buildPlaythroughTimeline, detectGap, getRemainingHours, UpcomingRelease,
 } from '../lib/timeline-estimator';
-import { loadEstimatorSettings, saveEstimatorSettings } from '../lib/estimator-settings';
 import {
   generateHypeChirps, generateNarrativeThread, generateQueueRoast,
   generateQueueHype, generateQueueAdvice, clearQueueAICache,
@@ -45,6 +44,11 @@ import {
 import clsx from 'clsx';
 
 interface UpNextTabProps {
+  weeklyPlan: ReturnType<typeof useWeeklyPlan>;
+  onPaceChange: (hours: number) => void;
+  onPlayDate: (id: string, date: string) => Promise<void>;
+  onOpenGame: (gameId: string) => void;
+  onOpenCalendar: () => void;
   userId: string | null;
   queuedGames: GameWithMetrics[];
   availableGames: Game[];
@@ -64,6 +68,7 @@ interface UpNextTabProps {
 type AIMode = 'hype' | 'roast' | 'narrative' | 'advisor' | null;
 
 export function UpNextTab({
+  weeklyPlan, onPaceChange, onPlayDate, onOpenGame, onOpenCalendar,
   userId,
   queuedGames,
   availableGames,
@@ -120,23 +125,11 @@ export function UpNextTab({
   const { prefs, like, dislike, stateOf } = useQueuePreferences(userId);
 
   // Weekly Plan Autopilot — auto-scheduled day-by-day plan from the queue
-  const weeklyPlan = useWeeklyPlan(userId, queuedGames, allGames);
+  const weeklyHours = weeklyPlan.hoursBudget;
   const hasWeeklyPlanCandidates = useMemo(
     () => queuedGames.some(g => g.queuePosition != null && (g.status === 'Not Started' || g.status === 'In Progress')),
     [queuedGames]
   );
-
-  // Shared planning pace — same localStorage settings the Estimator tab uses, so
-  // adjusting it here keeps both surfaces in sync.
-  const [weeklyHours, setWeeklyHours] = useState<number>(
-    () => loadEstimatorSettings(userId || 'local-user', weeklyPace).weeklyHours
-  );
-  const updateWeeklyHours = useCallback((value: number) => {
-    const next = Math.max(0.5, value);
-    setWeeklyHours(next);
-    const uid = userId || 'local-user';
-    saveEstimatorSettings(uid, { ...loadEstimatorSettings(uid, weeklyPace), weeklyHours: next });
-  }, [userId, weeklyPace]);
 
   // Active (unfinished) queue in play order — the basis for timeline + gap
   const activeQueue = useMemo(
@@ -147,7 +140,7 @@ export function UpNextTab({
   // Gap before the next tracked release (synergy with the Buy Queue / Estimator)
   const gap = useMemo(() => {
     if (activeQueue.length === 0) return null;
-    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const today = parseLocalDate(weeklyPlan.today);
     const timeline = buildPlaythroughTimeline(activeQueue, weeklyHours, today, allGames);
     if (timeline.length === 0) return null;
     const queueEndDate = timeline[timeline.length - 1].endDate;
@@ -156,7 +149,7 @@ export function UpNextTab({
       .map(e => ({
         id: e.id,
         name: e.gameName,
-        date: new Date(e.releaseDate as string),
+        date: parseLocalDate(e.releaseDate!.slice(0, 10)),
         price: e.targetPrice ?? e.currentPrice ?? e.msrpEstimate ?? 70,
         isDayOne: e.isDayOneBuy,
         thumbnail: e.thumbnail,
@@ -164,7 +157,7 @@ export function UpNextTab({
     // Only surface a gap banner when there's actually a tracked release ahead.
     const info = detectGap(queueEndDate, releases, weeklyHours);
     return info.nextRelease ? info : null;
-  }, [activeQueue, allGames, weeklyHours, upcomingEntries]);
+  }, [activeQueue, allGames, weeklyHours, upcomingEntries, weeklyPlan.today]);
 
   const fmtGapDate = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const humanizeGap = (weeks: number) =>
@@ -172,21 +165,16 @@ export function UpNextTab({
 
   // Queue summary: active game count + total estimated remaining hours
   const queueSummary = useMemo(() => {
-    const activeGames = queuedGames.filter(g => g.status !== 'Completed' && g.status !== 'Abandoned');
-    const totalHours = activeGames.reduce((sum, g) => {
-      const played = g.totalHours || 0;
-      const estimated = played > 0 ? Math.max(played * 1.5, 25) : 30;
-      return sum + Math.max(estimated - played, 0);
-    }, 0);
-    const weeks = weeklyPace > 0 ? totalHours / weeklyPace : null;
+    const totalHours = activeQueue.reduce((sum, game) => sum + getRemainingHours(game, allGames), 0);
+    const weeks = totalHours / weeklyHours;
     let timeLabel = '';
     if (weeks !== null) {
       if (weeks < 4) timeLabel = `~${Math.round(weeks)}w`;
       else if (weeks < 52) timeLabel = `~${Math.round(weeks / 4.33)}mo`;
       else timeLabel = '1+ year';
     }
-    return { count: activeGames.length, totalHours: Math.round(totalHours), timeLabel };
-  }, [queuedGames, weeklyPace]);
+    return { count: activeQueue.length, totalHours: Math.round(totalHours), timeLabel };
+  }, [activeQueue, weeklyHours, allGames]);
 
   // "Clear Upcoming" only touches queued games that aren't currently being played.
   const currentlyPlayingCount = useMemo(
@@ -332,8 +320,9 @@ export function UpNextTab({
   // Stats chirp
   const statsChirp = smartChirps.find(c => c.type === 'stats');
 
+  const [showWeek, setShowWeek] = useState(false);
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -344,7 +333,7 @@ export function UpNextTab({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {onClearUpcoming && clearableCount > 0 && (
             <button
               onClick={async () => {
@@ -397,199 +386,13 @@ export function UpNextTab({
             </span>
             <span className="text-white/20">·</span>
             <span className="text-sm text-white/50">~{queueSummary.totalHours}h remaining</span>
-            {queueSummary.timeLabel && weeklyPace > 0 && (
+            {queueSummary.timeLabel && (
               <>
                 <span className="text-white/20">·</span>
                 <span className="text-xs text-white/35">est. {queueSummary.timeLabel} at your pace</span>
               </>
             )}
           </div>
-        </div>
-      )}
-
-      {/* Weekly Plan Autopilot — auto-generated day-by-day schedule from the queue */}
-      <WeeklyPlanPanel
-        plan={weeklyPlan.plan}
-        history={weeklyPlan.history}
-        hoursBudget={weeklyPlan.hoursBudget}
-        onGenerate={weeklyPlan.generate}
-        onToggleDone={weeklyPlan.toggleDone}
-        onClear={weeklyPlan.clearPlan}
-        adherence={weeklyPlan.adherence}
-        lastWeekAdherence={weeklyPlan.lastWeekAdherence}
-        hasCandidates={hasWeeklyPlanCandidates}
-      />
-
-      {/* Projected completion timeline (re-flows live as you reorder) + shared pace */}
-      {activeQueue.length > 0 && (
-        <div className="space-y-2">
-          <QueueTimelineStrip
-            activeQueue={activeQueue}
-            allGames={allGames}
-            weeklyHours={weeklyHours}
-            onOpenEstimator={onGoToEstimator}
-          />
-          <div className="flex items-center gap-2 px-1">
-            <Clock size={13} className="text-white/35 shrink-0" />
-            <span className="text-[11px] text-white/45 shrink-0">Pace</span>
-            <input
-              type="range" min="1" max="40" step="0.5"
-              value={weeklyHours}
-              onChange={e => updateWeeklyHours(parseFloat(e.target.value))}
-              className="flex-1 accent-purple-500 h-1"
-              aria-label="Weekly hours pace"
-            />
-            <span className="text-[11px] font-medium text-white/60 w-16 text-right shrink-0">{weeklyHours}h/wk</span>
-            {weeklyPace > 0 && (
-              <button
-                onClick={() => updateWeeklyHours(Math.round(weeklyPace * 10) / 10)}
-                className="text-[10px] text-white/30 hover:text-purple-300 shrink-0 transition-colors"
-                title="Use your recent actual pace"
-              >
-                actual ~{weeklyPace.toFixed(1)}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Gap before next tracked release */}
-      {gap && gap.nextRelease && (
-        <div className={clsx(
-          'flex items-start gap-2.5 px-4 py-3 rounded-xl border',
-          gap.severity === 'long' ? 'border-red-500/25 bg-red-500/5'
-            : gap.severity === 'medium' ? 'border-amber-500/25 bg-amber-500/5'
-            : 'border-emerald-500/25 bg-emerald-500/5'
-        )}>
-          {gap.severity === 'short'
-            ? <CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" />
-            : <AlertTriangle size={16} className={clsx('shrink-0 mt-0.5', gap.severity === 'long' ? 'text-red-400' : 'text-amber-400')} />}
-          <div className="min-w-0">
-            <p className="text-xs text-white/70">
-              You&apos;ll wrap this queue around <strong>{fmtGapDate(gap.queueEndDate)}</strong>
-              {gap.hasGap ? (
-                <> — <strong>{humanizeGap(gap.gapWeeks)}</strong> before <strong>{gap.nextRelease.name}</strong> drops {fmtGapDate(gap.nextRelease.date)}.</>
-              ) : (
-                <> — right as <strong>{gap.nextRelease.name}</strong> drops {fmtGapDate(gap.nextRelease.date)}. Seamless.</>
-              )}
-            </p>
-            {gap.hasGap && (
-              <p className="text-[11px] text-white/35 mt-0.5">Fill it from the suggestions below, or check the estimator for deals.</p>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Curatable suggestions — pick what fits next, teach it what you like */}
-      <SuggestedNextRail
-        availableGames={availableGames}
-        prefs={prefs}
-        onAdd={(id) => { onAddToQueue(id); }}
-        onLike={like}
-        onDislike={dislike}
-        stateOf={stateOf}
-      />
-
-      {/* Smart Chirp Banner (secondary) */}
-      {statsChirp && queuedGames.length > 0 && (
-        <div className="flex items-center gap-3 px-4 py-2 bg-white/[0.02] border border-white/5 rounded-xl">
-          <div>
-            <span className="text-xs text-white/50">{statsChirp.text}</span>
-            {statsChirp.subtext && (
-              <span className="text-xs text-white/30 block sm:inline sm:ml-2">{statsChirp.subtext}</span>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* AI Feature Buttons */}
-      {queuedGames.length >= 2 && (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={() => handleAIAction('hype')}
-              className={clsx(
-                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
-                aiMode === 'hype'
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                  : 'bg-white/5 text-white/50 hover:text-emerald-400 hover:bg-emerald-500/10'
-              )}
-            >
-              <Flame size={14} />
-              Hype Me
-            </button>
-            <button
-              onClick={() => handleAIAction('roast')}
-              className={clsx(
-                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
-                aiMode === 'roast'
-                  ? 'bg-red-500/20 text-red-400 border border-red-500/30'
-                  : 'bg-white/5 text-white/50 hover:text-red-400 hover:bg-red-500/10'
-              )}
-            >
-              <Zap size={14} />
-              Roast Me
-            </button>
-            <button
-              onClick={() => handleAIAction('narrative')}
-              className={clsx(
-                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
-                aiMode === 'narrative'
-                  ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
-                  : 'bg-white/5 text-white/50 hover:text-blue-400 hover:bg-blue-500/10'
-              )}
-            >
-              <BookOpen size={14} />
-              My Season
-            </button>
-            <button
-              onClick={() => handleAIAction('advisor')}
-              className={clsx(
-                'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
-                aiMode === 'advisor'
-                  ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30'
-                  : 'bg-white/5 text-white/50 hover:text-purple-400 hover:bg-purple-500/10'
-              )}
-            >
-              <Brain size={14} />
-              Queue Advisor
-            </button>
-          </div>
-
-          {/* AI Content Panel */}
-          {showAISection && aiMode && (
-            <div className={clsx(
-              'relative p-4 rounded-xl border transition-all',
-              aiMode === 'hype' && 'bg-emerald-500/5 border-emerald-500/15',
-              aiMode === 'roast' && 'bg-red-500/5 border-red-500/15',
-              aiMode === 'narrative' && 'bg-blue-500/5 border-blue-500/15',
-              aiMode === 'advisor' && 'bg-purple-500/5 border-purple-500/15',
-            )}>
-              {aiLoading ? (
-                <div className="ai-shimmer rounded-lg p-6 text-center">
-                  <Sparkles size={20} className="mx-auto mb-2 text-white/20" />
-                  <p className="text-xs text-white/30">AI is thinking...</p>
-                </div>
-              ) : (
-                <>
-                  <div className="flex items-start justify-between gap-3">
-                    <p className="text-sm text-white/70 leading-relaxed whitespace-pre-line">{aiContent}</p>
-                    <button
-                      onClick={handleRefreshAI}
-                      className="shrink-0 p-1.5 text-white/20 hover:text-white/50 transition-colors"
-                      title="Regenerate"
-                    >
-                      <RefreshCw size={14} />
-                    </button>
-                  </div>
-                  <div className="mt-2 flex items-center gap-1">
-                    <Sparkles size={10} className="text-white/15" />
-                    <span className="text-[10px] text-white/15">AI-generated</span>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
         </div>
       )}
 
@@ -603,7 +406,7 @@ export function UpNextTab({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search your library..."
-              className="flex-1 px-3 py-2 bg-white/[0.03] border border-white/5 text-white rounded-lg text-sm focus:outline-none focus:bg-white/[0.05] focus:border-purple-500/50 transition-all placeholder:text-white/30"
+              className="min-w-0 flex-1 px-3 py-2 bg-white/[0.03] border border-white/5 text-white rounded-lg text-sm focus:outline-none focus:bg-white/[0.05] focus:border-purple-500/50 transition-all placeholder:text-white/30"
               autoFocus
             />
           </div>
@@ -651,10 +454,209 @@ export function UpNextTab({
         </div>
       )}
 
-      {/* Rivalry Card */}
-      {rivalry && (
-        <RivalryCard rivalry={rivalry} />
-      )}
+      <div className="flex flex-wrap gap-2 text-xs">
+        {(hasWeeklyPlanCandidates || weeklyPlan.plan) && (
+          <button aria-expanded={showWeek} className="rounded-lg bg-emerald-400/10 text-emerald-200 p-2.5" onClick={() => setShowWeek(v => !v)}>
+            {showWeek ? 'Hide weekly plan' : weeklyPlan.plan ? `Weekly plan · ${weeklyPlan.adherence}%` : 'Plan my week'}
+          </button>
+        )}
+        {onGoToEstimator && <button className="rounded-lg bg-purple-500/15 text-purple-200 p-2.5" onClick={onGoToEstimator}>Finish dates</button>}
+      </div>
+      <div hidden={!showWeek}>
+        <WeeklyPlanPanel
+          weeklyPlan={weeklyPlan}
+          queue={queuedGames}
+          games={allGames}
+          hasCandidates={hasWeeklyPlanCandidates}
+          onOpenCalendar={onOpenCalendar}
+          onOpenGame={onOpenGame}
+        />
+
+      </div>
+      <details className="rounded-xl border border-white/10 px-3">
+        <summary className="py-3 text-sm text-white/75 cursor-pointer">Pace · {weeklyHours}h/wk, timeline & suggestions</summary>
+        <div className="space-y-3 pb-3">
+          {/* Projected completion timeline (re-flows live as you reorder) + shared pace */}
+          {activeQueue.length > 0 && (
+            <div className="space-y-2">
+              <QueueTimelineStrip
+                key={weeklyPlan.today}
+                activeQueue={activeQueue}
+                allGames={allGames}
+                weeklyHours={weeklyHours}
+                onOpenEstimator={onGoToEstimator}
+              />
+              <div className="flex items-center gap-2 px-1">
+                <Clock size={13} className="text-white/35 shrink-0" />
+                <span className="text-[11px] text-white/45 shrink-0">Pace</span>
+                <input
+                  type="range" min="0.5" max={Math.max(40, weeklyHours)} step="0.5"
+                  value={weeklyHours}
+                  onChange={e => onPaceChange(parseFloat(e.target.value))}
+                  className="min-w-0 flex-1 accent-purple-500 h-1"
+                  aria-label="Weekly hours pace"
+                />
+                <span className="text-[11px] font-medium text-white/60 w-16 text-right shrink-0">{weeklyHours}h/wk</span>
+                {weeklyPace > 0 && (
+                  <button
+                    onClick={() => onPaceChange(Math.max(0.5, Math.round(weeklyPace * 10) / 10))}
+                    className="text-[10px] text-white/30 hover:text-purple-300 shrink-0 transition-colors"
+                    title="Use your recent actual pace"
+                  >
+                    actual ~{weeklyPace.toFixed(1)}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Gap before next tracked release */}
+          {gap && gap.nextRelease && (
+            <div className={clsx(
+              'flex items-start gap-2.5 px-4 py-3 rounded-xl border',
+              gap.severity === 'long' ? 'border-red-500/25 bg-red-500/5'
+                : gap.severity === 'medium' ? 'border-amber-500/25 bg-amber-500/5'
+                : 'border-emerald-500/25 bg-emerald-500/5'
+            )}>
+              {gap.severity === 'short'
+                ? <CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" />
+                : <AlertTriangle size={16} className={clsx('shrink-0 mt-0.5', gap.severity === 'long' ? 'text-red-400' : 'text-amber-400')} />}
+              <div className="min-w-0">
+                <p className="text-xs text-white/70">
+                  You&apos;ll wrap this queue around <strong>{fmtGapDate(gap.queueEndDate)}</strong>
+                  {gap.hasGap ? (
+                    <> — <strong>{humanizeGap(gap.gapWeeks)}</strong> before <strong>{gap.nextRelease.name}</strong> drops {fmtGapDate(gap.nextRelease.date)}.</>
+                  ) : (
+                    <> — right as <strong>{gap.nextRelease.name}</strong> drops {fmtGapDate(gap.nextRelease.date)}. Seamless.</>
+                  )}
+                </p>
+                {gap.hasGap && (
+                  <p className="text-[11px] text-white/35 mt-0.5">Fill it from the suggestions below, or check the estimator for deals.</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Curatable suggestions — pick what fits next, teach it what you like */}
+          <SuggestedNextRail
+            availableGames={availableGames}
+            prefs={prefs}
+            onAdd={(id) => { onAddToQueue(id); }}
+            onLike={like}
+            onDislike={dislike}
+            stateOf={stateOf}
+          />
+
+          {/* Smart Chirp Banner (secondary) */}
+          {statsChirp && queuedGames.length > 0 && (
+            <div className="flex items-center gap-3 px-4 py-2 bg-white/[0.02] border border-white/5 rounded-xl">
+              <div>
+                <span className="text-xs text-white/50">{statsChirp.text}</span>
+                {statsChirp.subtext && (
+                  <span className="text-xs text-white/30 block sm:inline sm:ml-2">{statsChirp.subtext}</span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* AI Feature Buttons */}
+          {queuedGames.length >= 2 && (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  onClick={() => handleAIAction('hype')}
+                  className={clsx(
+                    'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                    aiMode === 'hype'
+                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                      : 'bg-white/5 text-white/50 hover:text-emerald-400 hover:bg-emerald-500/10'
+                  )}
+                >
+                  <Flame size={14} />
+                  Hype Me
+                </button>
+                <button
+                  onClick={() => handleAIAction('roast')}
+                  className={clsx(
+                    'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                    aiMode === 'roast'
+                      ? 'bg-red-500/20 text-red-400 border border-red-500/30'
+                      : 'bg-white/5 text-white/50 hover:text-red-400 hover:bg-red-500/10'
+                  )}
+                >
+                  <Zap size={14} />
+                  Roast Me
+                </button>
+                <button
+                  onClick={() => handleAIAction('narrative')}
+                  className={clsx(
+                    'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                    aiMode === 'narrative'
+                      ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30'
+                      : 'bg-white/5 text-white/50 hover:text-blue-400 hover:bg-blue-500/10'
+                  )}
+                >
+                  <BookOpen size={14} />
+                  My Season
+                </button>
+                <button
+                  onClick={() => handleAIAction('advisor')}
+                  className={clsx(
+                    'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                    aiMode === 'advisor'
+                      ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30'
+                      : 'bg-white/5 text-white/50 hover:text-purple-400 hover:bg-purple-500/10'
+                  )}
+                >
+                  <Brain size={14} />
+                  Queue Advisor
+                </button>
+              </div>
+
+              {/* AI Content Panel */}
+              {showAISection && aiMode && (
+                <div className={clsx(
+                  'relative p-4 rounded-xl border transition-all',
+                  aiMode === 'hype' && 'bg-emerald-500/5 border-emerald-500/15',
+                  aiMode === 'roast' && 'bg-red-500/5 border-red-500/15',
+                  aiMode === 'narrative' && 'bg-blue-500/5 border-blue-500/15',
+                  aiMode === 'advisor' && 'bg-purple-500/5 border-purple-500/15',
+                )}>
+                  {aiLoading ? (
+                    <div className="ai-shimmer rounded-lg p-6 text-center">
+                      <Sparkles size={20} className="mx-auto mb-2 text-white/20" />
+                      <p className="text-xs text-white/30">AI is thinking...</p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="text-sm text-white/70 leading-relaxed whitespace-pre-line">{aiContent}</p>
+                        <button
+                          onClick={handleRefreshAI}
+                          className="shrink-0 p-1.5 text-white/20 hover:text-white/50 transition-colors"
+                          title="Regenerate"
+                        >
+                          <RefreshCw size={14} />
+                        </button>
+                      </div>
+                      <div className="mt-2 flex items-center gap-1">
+                        <Sparkles size={10} className="text-white/15" />
+                        <span className="text-[10px] text-white/15">AI-generated</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Rivalry Card */}
+          {rivalry && (
+            <RivalryCard rivalry={rivalry} />
+          )}
+
+        </div>
+      </details>
 
       {/* Queue List with Journey Path */}
       {queuedGames.length === 0 ? (
@@ -696,16 +698,22 @@ export function UpNextTab({
 
                     {/* Game Card */}
                     <QueueGameCard
+                      onOpen={() => onOpenGame(game.id)}
                       game={game}
                       position={index + 1}
                       isHero={isHero}
                       estimatedHoursAway={estimatedHours}
-                      weeklyPace={weeklyPace}
+                      weeklyPace={weeklyHours}
                       allGames={allGames}
                       onRemove={() => onRemoveFromQueue(game.id)}
                       onLogTime={onLogTime ? () => onLogTime(game) : undefined}
                       onStartGame={onStartGame ? () => onStartGame(game) : undefined}
                     />
+
+                    {['Not Started', 'In Progress', 'Pick Up Later'].includes(game.status) && (
+                      <EarliestPlayDate key={game.playNotBefore} name={game.name} today={weeklyPlan.today}
+                        value={game.playNotBefore} onSave={date => onPlayDate(game.id, date)} />
+                    )}
 
                     {/* Smart chirp after card (template-based) */}
                     {smartChirp && index <= 1 && !aiChirp && (
@@ -846,5 +854,47 @@ function RivalryCard({ rivalry }: { rivalry: RivalryData }) {
       {/* Insight */}
       <p className="text-xs text-white/30 text-center mt-3 italic">{rivalry.insight}</p>
     </div>
+  );
+}
+
+function EarliestPlayDate({ name, today, value, onSave }: {
+  name: string;
+  today: string;
+  value?: string;
+  onSave: (date: string) => Promise<void>;
+}) {
+  const [date, setDate] = useState(value && value >= today ? value : '');
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function save(next: string) {
+    setSaving(true);
+    setFailed(false);
+    try {
+      await onSave(next);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <details className="px-3 text-xs text-gray-400">
+      <summary className="cursor-pointer py-3">
+        {value && value > today ? <span className="text-cyan-300">Play from {value}</span> : 'Set earliest play date'}
+      </summary>
+      <form className="flex flex-wrap items-center gap-2 pb-2" onSubmit={event => {
+        event.preventDefault();
+        void save(date);
+      }}>
+        <input type="date" required min={today} value={date} disabled={saving}
+          aria-label={`Earliest play date for ${name}`} onChange={event => setDate(event.target.value)}
+          className="min-w-0 rounded-lg bg-white/10 p-2 text-base text-white [color-scheme:dark]" />
+        <button disabled={saving || !date || date === value} className="rounded-lg bg-cyan-400/10 p-3 text-cyan-300 disabled:opacity-50">Save</button>
+        {value && <button type="button" disabled={saving} className="p-3" onClick={() => void save('')}>Clear</button>}
+        {failed && <span role="alert" className="text-red-300">Couldn’t save. Try again.</span>}
+      </form>
+    </details>
   );
 }

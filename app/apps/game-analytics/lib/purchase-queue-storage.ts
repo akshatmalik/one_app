@@ -140,4 +140,9 @@ class HybridPurchaseQueueRepository extends HybridRepository<PurchaseQueueReposi
   delete(id: string) { return this.repo.delete(id); }
 }
 
-export const purchaseQueueRepository: PurchaseQueueRepository = new HybridPurchaseQueueRepository();
+// An in-flight save keeps its original account even after another user signs in.
+export function createPurchaseQueueRepository(userId: string | null): PurchaseQueueRepository {
+  const repository = new HybridPurchaseQueueRepository();
+  repository.setUserId(userId ?? 'local-user');
+  return repository;
+}

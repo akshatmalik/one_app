@@ -1,3 +1,4 @@
+import { forecastWindows, type SaleWindow } from './sale-windows';
 import { averageRatingOf } from './ratings';
 import { yearComparison, yearCutoff } from './full-rewind';
 import { Game, GameStatus, GameMetrics, AnalyticsSummary, TasteProfile, SessionMood, SessionContext, BudgetSettings, GamingGoal } from './types';
@@ -9407,10 +9408,17 @@ export interface WeekRecapData {
   pulse: ActivityPulseData;
 }
 
-export function getWeekRecapData(games: Game[]): WeekRecapData {
-  const thisWeek = getPeriodStats(games, 7);
-  const lastWeek = getLastWeekStats(games);
-  const thisMonth = getPeriodStats(games, 30);
+export function getWeekRecapData(games: Game[], today = new Date()): WeekRecapData {
+  const monday = new Date(today);
+  monday.setHours(0, 0, 0, 0);
+  monday.setDate(today.getDate() - (today.getDay() + 6) % 7);
+  const priorMonday = new Date(monday);
+  priorMonday.setDate(monday.getDate() - 7);
+  const priorDay = new Date(today);
+  priorDay.setDate(today.getDate() - 7);
+  const thisWeek = getPeriodStatsForRange(games, monday, today);
+  const lastWeek = getPeriodStatsForRange(games, priorMonday, priorDay);
+  const thisMonth = getPeriodStatsForRange(games, new Date(today.getFullYear(), today.getMonth(), 1), today);
   const streak = getCurrentGamingStreak(games);
   const pulse = getActivityPulse(games);
 
@@ -11343,37 +11351,63 @@ export interface GameChemistryResult {
 }
 
 export function getGameChemistry(game: Game, allGames: Game[]): GameChemistryResult {
-  const playedGames = allGames.filter(g => getTotalHours(g) > 0);
+  return createChemistryScorer(allGames)(game);
+}
 
-  // Craving: how much you've been playing this genre/platform recently
-  let craving = 50;
-  if (game.genre) {
-    const last30Days = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const recentGenreHours = allGames
-      .filter(g => g.genre === game.genre)
-      .flatMap(g => g.playLogs ?? [])
-      .filter(l => parseLocalDate(l.date) >= last30Days)
-      .reduce((s, l) => s + l.hours, 0);
-    const totalGenreHours = allGames
-      .filter(g => g.genre === game.genre)
-      .reduce((s, g) => s + getTotalHours(g), 0);
-    // High craving if genre recently active
-    craving = Math.min(100, recentGenreHours > 5 ? 80 + recentGenreHours : 40 + recentGenreHours * 4);
+/** Share library-wide session and genre stats when ranking many games. */
+export function createChemistryScorer(allGames: Game[], now = new Date()) {
+  const genres = new Map<string, { played: number; completed: number; recentHours: number }>();
+  // Session keys are local YYYY-MM-DD. Round the cutoff up to the first
+  // eligible midnight once instead of parsing every date in the library.
+  const cutoff = new Date(now.getTime() - 30 * 86_400_000);
+  if (cutoff.getHours() || cutoff.getMinutes() || cutoff.getSeconds() || cutoff.getMilliseconds()) {
+    cutoff.setDate(cutoff.getDate() + 1);
+  }
+  const firstDate = toDateKey(cutoff);
+  let hours = 0;
+  let sessions = 0;
+  for (const game of allGames) {
+    const genre = game.genre;
+    const stats = genre ? genres.get(genre) ?? { played: 0, completed: 0, recentHours: 0 } : null;
+    let logged = 0;
+    for (const log of game.playLogs ?? []) {
+      hours += log.hours;
+      sessions++;
+      logged += log.hours;
+      if (stats && log.date >= firstDate) stats.recentHours += log.hours;
+    }
+    if (genre && stats) {
+      if (game.hours + logged > 0) {
+        stats.played++;
+        if (game.status === 'Completed') stats.completed++;
+      }
+      genres.set(genre, stats);
+    }
   }
 
-  // Session fit: compare game's average session vs overall average
+  const overallAvg = sessions ? hours / sessions : null;
+  return (game: Game): GameChemistryResult => {
+    const stats = game.genre ? genres.get(game.genre) : undefined;
+    const recentHours = stats?.recentHours ?? 0;
+    const craving = game.genre ? Math.min(100, recentHours > 5 ? 80 + recentHours : 40 + recentHours * 4) : 50;
+    const completionLikelihood = stats?.played ? Math.round(100 * stats.completed / stats.played) : 50;
+    return scoreChemistry(game, now, overallAvg, craving, completionLikelihood);
+  };
+}
+
+function scoreChemistry(
+  game: Game, now: Date, overallAvg: number | null, craving: number, completionLikelihood: number,
+): GameChemistryResult {
   let sessionFit = 60;
   const gameSessions = (game.playLogs ?? []).map(l => l.hours);
-  const allSessions = allGames.flatMap(g => g.playLogs ?? []).map(l => l.hours);
-  if (gameSessions.length > 0 && allSessions.length > 0) {
+  if (gameSessions.length > 0 && overallAvg !== null) {
     const gameAvg = gameSessions.reduce((s, h) => s + h, 0) / gameSessions.length;
-    const overallAvg = allSessions.reduce((s, h) => s + h, 0) / allSessions.length;
     const ratio = gameAvg / (overallAvg || 1);
     sessionFit = ratio >= 0.75 && ratio <= 1.5 ? 80 : ratio > 1.5 ? 65 : 55;
   }
 
   // Seasonal: genre popularity by current month
-  const currentMonth = new Date().getMonth(); // 0-11
+  const currentMonth = now.getMonth(); // 0-11
   const isSummer = currentMonth >= 5 && currentMonth <= 8;
   const isWinter = currentMonth === 11 || currentMonth <= 1;
   const genre = (game.genre || '').toLowerCase();
@@ -11384,9 +11418,9 @@ export function getGameChemistry(game: Game, allGames: Game[]): GameChemistryRes
 
   // Freshness: inverse of days since last session (not started = very fresh)
   let freshness = 80;
-  const logs = (game.playLogs ?? []).sort((a, b) => b.date.localeCompare(a.date));
-  if (logs.length > 0) {
-    const daysSince = Math.floor((Date.now() - parseLocalDate(logs[0].date).getTime()) / (24 * 60 * 60 * 1000));
+  const latest = game.playLogs?.reduce((date, log) => log.date > date ? log.date : date, '');
+  if (latest) {
+    const daysSince = Math.floor((now.getTime() - parseLocalDate(latest).getTime()) / 86_400_000);
     freshness = Math.max(10, Math.min(90, 100 - daysSince * 2));
   }
 
@@ -11398,16 +11432,6 @@ export function getGameChemistry(game: Game, allGames: Game[]): GameChemistryRes
     const lastAvg = lastHalf.reduce((s, h) => s + h, 0) / lastHalf.length;
     const firstAvg = firstHalf.reduce((s, h) => s + h, 0) / firstHalf.length;
     momentum = lastAvg > firstAvg ? Math.min(90, 50 + (lastAvg - firstAvg) * 10) : Math.max(20, 50 - (firstAvg - lastAvg) * 5);
-  }
-
-  // Completion likelihood: genre completion rate in your library
-  let completionLikelihood = 50;
-  if (game.genre) {
-    const sameGenre = playedGames.filter(g => g.genre === game.genre);
-    if (sameGenre.length > 0) {
-      const rate = sameGenre.filter(g => g.status === 'Completed').length / sameGenre.length;
-      completionLikelihood = Math.round(rate * 100);
-    }
   }
 
   const factors: ChemistryFactors = { craving, sessionFit, seasonal, freshness, momentum, completionLikelihood };
@@ -11539,7 +11563,8 @@ export function generateWeeklyPlan(
   queueGames: Game[],
   allGames: Game[],
   weeklyHoursBudget: number,
-  weekStartDate: Date
+  weekStartDate: Date,
+  excludedDates: ReadonlySet<string> = new Set(),
 ): WeeklyPlanResult {
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -11557,6 +11582,7 @@ export function generateWeeklyPlan(
   const summaryBase = { weekStart: formatLocalISODate(monday), weekEnd: formatLocalISODate(weekDates[6]) };
 
   const candidates = queueGames.filter(g =>
+    (!g.playNotBefore || g.playNotBefore <= summaryBase.weekEnd) &&
     g.queuePosition != null && (g.status === 'Not Started' || g.status === 'In Progress')
   );
 
@@ -11568,42 +11594,65 @@ export function generateWeeklyPlan(
     fresh: 0, warming: 8, getting_awkward: 18, embarrassing: 28, hall_of_shame: 38,
   };
 
+  const chemistryFor = createChemistryScorer(allGames, weekStartDate);
   const scored = candidates.map(game => {
-    const chemistry = getGameChemistry(game, allGames);
+    const chemistry = chemistryFor(game);
     const shame = getQueueShameData(game, allGames);
     const urgency = shame ? (shameUrgencyBonus[shame.tier] ?? 0) : 0;
     return { game, chemistry, priority: chemistry.score * 0.7 + urgency * 0.8 };
   }).sort((a, b) => b.priority - a.priority);
 
-  const featured = scored.slice(0, Math.min(4, scored.length));
+  const eligibleOn = (date: string) => scored.filter(({ game }) =>
+    !game.playNotBefore || game.playNotBefore <= date
+  ).slice(0, 4);
+  const featured = eligibleOn(summaryBase.weekEnd);
   const totalPriority = featured.reduce((s, f) => s + f.priority, 0) || 1;
 
   const remaining = new Map<string, number>(
     featured.map(f => [f.game.id, (f.priority / totalPriority) * weeklyHoursBudget])
   );
 
-  // Distribute the weekly budget across days using the user's real day-of-week rhythm
+  // Only schedule days still available this week. Allocate whole tenths of
+  // an hour, keeping the rounded total within budget even for short weeks.
   const pattern = getPlayPatterns(allGames);
-  const totalPct = pattern.dayOfWeek.reduce((s, d) => s + d.percentage, 0);
-  const dayWeights = pattern.dayOfWeek.map(d => (totalPct > 0 ? d.percentage / totalPct : 1 / 7));
-  const dayBudgets = weekDates.map(d => Math.round(weeklyHoursBudget * dayWeights[d.getDay()] * 2) / 2);
-
-  const order = dayBudgets
-    .map((budget, i) => ({ budget, i }))
-    .sort((a, b) => b.budget - a.budget);
+  // A small history shouldn't put an entire week's hours into one session.
+  const available = weekDates
+    .map((date, i) => ({ i, date, weight: 1 + Math.min(10, pattern.dayOfWeek[date.getDay()].sessions) }))
+    .filter(({ date }) => formatLocalISODate(date) >= formatLocalISODate(weekStartDate)
+      && !excludedDates.has(formatLocalISODate(date))
+      && eligibleOn(formatLocalISODate(date)).length > 0);
+  const totalWeight = available.reduce((sum, day) => sum + day.weight, 0);
+  const tenths = Math.max(0, Math.min(available.length * 240, Math.round(weeklyHoursBudget * 10)));
+  const order = available.map(({ i, weight }) => {
+    const share = tenths * (totalWeight ? weight / totalWeight : 1 / available.length);
+    return { i, units: Math.floor(share), fraction: share % 1 };
+  }).sort((a, b) => b.fraction - a.fraction);
+  const remainder = tenths - order.reduce((sum, day) => sum + day.units, 0);
+  order.slice(0, remainder).forEach(day => day.units++);
+  // Never schedule more than one calendar day of play in a slot.
+  let overflow = 0;
+  for (const day of order) {
+    overflow += Math.max(0, day.units - 240);
+    day.units = Math.min(day.units, 240);
+  }
+  for (const day of order) {
+    const extra = Math.min(overflow, 240 - day.units);
+    day.units += extra;
+    overflow -= extra;
+  }
+  order.sort((a, b) => b.units - a.units);
 
   const entries: WeeklyPlanEntry[] = [];
-  for (const { budget, i } of order) {
-    if (budget <= 0) continue;
-    let best = featured[0];
+  for (const { units, i } of order) {
+    if (units === 0) continue;
+    const eligible = eligibleOn(formatLocalISODate(weekDates[i]));
+    let best = eligible[0];
     let bestRemaining = -Infinity;
-    for (const f of featured) {
+    for (const f of eligible) {
       const r = remaining.get(f.game.id) ?? 0;
       if (r > bestRemaining) { bestRemaining = r; best = f; }
     }
-    if (bestRemaining <= 0) break;
-
-    const plannedHours = Math.min(budget, Math.max(0.5, bestRemaining));
+    const plannedHours = units / 10;
     remaining.set(best.game.id, (remaining.get(best.game.id) ?? 0) - plannedHours);
 
     const date = weekDates[i];
@@ -11753,7 +11802,7 @@ export function getShelfLifeExpiry(game: Game, allGames: Game[]): ShelfLifeExpir
   }
 
   const now = new Date();
-  const logs = (game.playLogs ?? []).sort((a, b) => b.date.localeCompare(a.date));
+  const logs = [...(game.playLogs ?? [])].sort((a, b) => b.date.localeCompare(a.date));
   const lastPlayDate = logs.length > 0 ? parseLocalDate(logs[0].date) : null;
   const startDate = game.startDate ? parseLocalDate(game.startDate) : lastPlayDate;
 
@@ -13351,44 +13400,14 @@ export function getQueueImpactSnapshot(
 /**
  * Sale Season Indicator (Feature #20)
  */
-export function getSaleSeasonIndicator(): { inSeason: boolean; label: string; daysUntil: number } | null {
-  const now = new Date();
-  const month = now.getMonth(); // 0-indexed
-  const day = now.getDate();
-
-  // Known major sale periods
-  const salePeriods = [
-    { name: 'Steam Winter Sale', startMonth: 11, startDay: 19, endMonth: 0, endDay: 3 },
-    { name: 'Black Friday', startMonth: 10, startDay: 20, endMonth: 11, endDay: 2 },
-    { name: 'PS Days of Play', startMonth: 4, startDay: 25, endMonth: 5, endDay: 9 },
-    { name: 'Steam Summer Sale', startMonth: 5, startDay: 22, endMonth: 6, endDay: 7 },
-    { name: 'Holiday Sales', startMonth: 11, startDay: 15, endMonth: 0, endDay: 5 },
-  ];
-
-  // Check if we're in a sale period
-  for (const sale of salePeriods) {
-    const inRange = (sale.endMonth >= sale.startMonth)
-      ? (month >= sale.startMonth && month <= sale.endMonth &&
-         (month > sale.startMonth || day >= sale.startDay) &&
-         (month < sale.endMonth || day <= sale.endDay))
-      : ((month >= sale.startMonth && (month > sale.startMonth || day >= sale.startDay)) ||
-         (month <= sale.endMonth && (month < sale.endMonth || day <= sale.endDay)));
-    if (inRange) return { inSeason: true, label: `${sale.name} now!`, daysUntil: 0 };
-  }
-
-  // Find next upcoming sale
-  let closest: { name: string; daysUntil: number } | null = null;
-  for (const sale of salePeriods) {
-    const saleStart = new Date(now.getFullYear(), sale.startMonth, sale.startDay);
-    if (saleStart <= now) saleStart.setFullYear(saleStart.getFullYear() + 1);
-    const diff = Math.round((saleStart.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-    if (diff <= 60 && (!closest || diff < closest.daysUntil)) {
-      closest = { name: sale.name, daysUntil: diff };
-    }
-  }
-
-  if (closest) return { inSeason: false, label: `${closest.name} in ${closest.daysUntil}d`, daysUntil: closest.daysUntil };
-  return null;
+export function getSaleSeasonIndicator(saved: SaleWindow[] = [], now = new Date()) {
+  const today = formatLocalISODate(now);
+  const sale = forecastWindows(now, saved)[0];
+  if (!sale) return null;
+  const daysUntil = Math.max(0, Math.round((Date.parse(sale.start) - Date.parse(today)) / 86400000));
+  const source = sale.estimated ? 'Estimated' : 'Saved';
+  const when = daysUntil ? 'starts ' + sale.start : 'through ' + sale.end;
+  return { inSeason: daysUntil === 0, label: source + ' · ' + sale.name + ' · ' + when, daysUntil };
 }
 
 /**
@@ -13508,10 +13527,14 @@ export function buildBuyQueueAIContext(
   deferredEntries: PurchaseQueueEntry[],
   allGames: Game[],
   yearBudget: number | null,
-  yearSpent: number
+  yearSpent: number,
+  sale = getSaleSeasonIndicator()
 ): BuyQueueAIContext {
   const now = Date.now();
-  const entries = committedEntries.map(e => {
+  const today = formatLocalISODate(new Date(now));
+  const validEntries = committedEntries.map(e => e.offerEndsOn && e.offerEndsOn < today
+    ? { ...e, currentPrice: undefined } : e);
+  const entries = validEntries.map(e => {
     const start = e.addedAt || e.createdAt;
     const daysWaiting = start ? Math.floor((now - new Date(start).getTime()) / 86400000) : 0;
     return {
@@ -13528,7 +13551,7 @@ export function buildBuyQueueAIContext(
     };
   });
 
-  const totalPlannedCost = committedEntries.reduce(
+  const totalPlannedCost = validEntries.reduce(
     (s, e) => s + (e.targetPrice ?? e.currentPrice ?? e.msrpEstimate ?? 0), 0
   );
 
@@ -13542,7 +13565,6 @@ export function buildBuyQueueAIContext(
   owned.forEach(g => { if (g.genre) genreCounts[g.genre] = (genreCounts[g.genre] || 0) + 1; });
   const topGenres = Object.entries(genreCounts).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g]) => g);
 
-  const sale = getSaleSeasonIndicator();
 
   return {
     entries,
@@ -13557,7 +13579,7 @@ export function buildBuyQueueAIContext(
     unplayedFullPriceCount,
     completionRate,
     topGenres,
-    saleSeason: sale?.inSeason ? sale.label : null,
+    saleSeason: sale?.label ?? null,
   };
 }
 
@@ -15193,12 +15215,13 @@ export function getAnniversaryAlerts(games: Game[]): GameAlert[] {
  * priceHistory/currentPrice — never mutates the queue.
  */
 export function getPriceWatchAlerts(entries: PurchaseQueueEntry[]): GameAlert[] {
+  const today = formatLocalISODate(new Date());
   const alerts: GameAlert[] = [];
 
   entries
     .filter(e => !e.purchased)
     .forEach(e => {
-      if (e.currentPrice == null) return;
+      if (e.currentPrice == null || (e.offerEndsOn && e.offerEndsOn < today)) return;
 
       if (e.targetPrice != null && e.currentPrice <= e.targetPrice) {
         alerts.push({

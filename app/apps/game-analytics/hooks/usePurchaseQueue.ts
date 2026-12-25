@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { PurchaseQueueEntry, PurchaseIntent } from '../lib/types';
-import { purchaseQueueRepository } from '../lib/purchase-queue-storage';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { Game, PurchaseQueueEntry, PurchaseIntent } from '../lib/types';
+import { localPurchaseDate, purchaseMatches, resolveQueueReleases, samePurchase, sharePendingWrites, type PurchaseIdentity } from '../lib/purchase';
+import { createPurchaseQueueRepository } from '../lib/purchase-queue-storage';
 
 function sortEntries(data: PurchaseQueueEntry[]): PurchaseQueueEntry[] {
   return [...data].sort((a, b) => {
@@ -21,39 +22,60 @@ function normalizeIntent(e: PurchaseQueueEntry): PurchaseQueueEntry {
 const priceOf = (e: PurchaseQueueEntry): number =>
   e.targetPrice ?? e.currentPrice ?? e.msrpEstimate ?? 0;
 
-export function usePurchaseQueue(userId: string | null) {
-  const [entries, setEntries] = useState<PurchaseQueueEntry[]>([]);
+export function usePurchaseQueue(userId: string | null, games: Game[] = []) {
+  const purchaseQueueRepository = useMemo(() => createPurchaseQueueRepository(userId), [userId]);
+  const [storedEntries, renderEntries] = useState<PurchaseQueueEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const requestId = useRef(0);
 
-  // Mirror of `entries` for snapshot/rollback inside async mutations.
+  // Sequential saves can finish before React commits the previous render.
   const entriesRef = useRef<PurchaseQueueEntry[]>([]);
-  useEffect(() => { entriesRef.current = entries; }, [entries]);
+  const setEntries = useCallback((next: React.SetStateAction<PurchaseQueueEntry[]>) => {
+    entriesRef.current = typeof next === 'function' ? next(entriesRef.current) : next;
+    renderEntries(entriesRef.current);
+  }, []);
+  const [createOnce] = useState(() => sharePendingWrites<PurchaseIdentity, PurchaseQueueEntry>(samePurchase));
+  const [purchaseOnce] = useState(() => sharePendingWrites<string, Game>((a, b) => a === b));
 
   // `showLoading` only on the initial load so background re-syncs never blank the tab.
   const refresh = useCallback(async (showLoading = false) => {
+    const request = ++requestId.current;
     try {
       if (showLoading) setLoading(true);
       const data = await purchaseQueueRepository.getAll();
+      if (request !== requestId.current) return;
+      setLoadFailed(false);
       setEntries(sortEntries(data.map(normalizeIntent)));
     } catch (e) {
+      if (request !== requestId.current) return;
+      setLoadFailed(true);
       console.error('Failed to load purchase queue', e);
     } finally {
-      if (showLoading) setLoading(false);
+      if (request === requestId.current) setLoading(false);
     }
-  }, []);
+  }, [purchaseQueueRepository, setEntries]);
 
   useEffect(() => {
-    purchaseQueueRepository.setUserId(userId || 'local-user');
+    setEntries([]);
     refresh(true);
-  }, [userId, refresh]);
+  }, [userId, refresh, setEntries]);
 
   const addEntry = useCallback(async (
     data: Omit<PurchaseQueueEntry, 'id' | 'userId' | 'createdAt' | 'updatedAt'>
-  ): Promise<PurchaseQueueEntry> => {
-    const entry = await purchaseQueueRepository.create(data);
+  ): Promise<PurchaseQueueEntry> => createOnce(data, async () => {
+    const existing = entriesRef.current.find(e => !e.purchased && samePurchase(e, data));
+    if (existing) return existing;
+    const matches = purchaseMatches(data, games);
+    const wishlist = matches.length === 1 && matches[0].status === 'Wishlist' ? matches[0] : undefined;
+    const entry = await purchaseQueueRepository.create(wishlist ? {
+      ...data,
+      gameId: wishlist.id,
+      releaseDateOverride: !!data.releaseDate && data.releaseDate !== wishlist.releaseDate,
+    } : data);
     setEntries(prev => sortEntries([...prev, normalizeIntent(entry)]));
     return entry;
-  }, []);
+  }), [createOnce, games, purchaseQueueRepository, setEntries]);
 
   // Optimistic: apply locally first, persist in the background, roll back on failure.
   const updateEntry = useCallback(async (
@@ -70,7 +92,7 @@ export function usePurchaseQueue(userId: string | null) {
       setEntries(snapshot);
       throw e;
     }
-  }, []);
+  }, [purchaseQueueRepository, setEntries]);
 
   const deleteEntry = useCallback(async (id: string): Promise<void> => {
     const snapshot = entriesRef.current;
@@ -82,15 +104,14 @@ export function usePurchaseQueue(userId: string | null) {
       setEntries(snapshot);
       throw e;
     }
-  }, []);
+  }, [purchaseQueueRepository, setEntries]);
 
-  const markPurchased = useCallback(async (id: string, purchasePrice?: number): Promise<void> => {
-    await updateEntry(id, {
-      purchased: true,
-      purchasedAt: new Date().toISOString(),
-      purchasePrice,
-    });
-  }, [updateEntry]);
+  // Keep the library link visible until the queue write succeeds.
+  const markPurchased = useCallback(async (id: string, purchasePrice: number, gameId: string) => {
+    const updates = { purchased: true, purchasedAt: new Date().toISOString(), purchasePrice, gameId };
+    const saved = await purchaseQueueRepository.update(id, updates);
+    setEntries(prev => prev.map(e => e.id === id ? { ...e, ...updates, updatedAt: saved.updatedAt } : e));
+  }, [purchaseQueueRepository, setEntries]);
 
   const setIntent = useCallback(async (id: string, intent: PurchaseIntent): Promise<void> => {
     // Keep the legacy flag in sync for any older client/data path.
@@ -111,27 +132,20 @@ export function usePurchaseQueue(userId: string | null) {
       setEntries(snapshot);
       throw e;
     }
-  }, []);
+  }, [purchaseQueueRepository, setEntries]);
 
   // ── Derived buckets ──────────────────────────────────────────────
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const notPurchased = entries.filter(e => !e.purchased);
-  const activeEntries = notPurchased.filter(e => e.intent === 'committed');
-  const maybeEntries = notPurchased.filter(e => e.intent === 'maybe');
-  const deferredEntries = notPurchased.filter(e => e.intent === 'deferred');
+  const today = localPurchaseDate();
+  const { entries, watchEntries, pendingLinks, upcomingEntries, releasingSoon } = useMemo(
+    () => resolveQueueReleases(storedEntries, games, new Date(today + 'T00:00:00')),
+    [storedEntries, games, today],
+  );
+  const activeEntries = watchEntries.filter(e => e.intent === 'committed');
+  const maybeEntries = watchEntries.filter(e => e.intent === 'maybe');
+  const deferredEntries = watchEntries.filter(e => e.intent === 'deferred');
   const purchasedEntries = entries.filter(e => e.purchased);
 
-  const upcomingEntries = activeEntries.filter(e => {
-    if (!e.releaseDate) return false;
-    return new Date(e.releaseDate) > today;
-  });
-
-  const availableEntries = activeEntries.filter(e => {
-    if (!e.releaseDate) return true;
-    return new Date(e.releaseDate) <= today;
-  });
+  const availableEntries = activeEntries.filter(e => !upcomingEntries.includes(e));
 
   // Budget plan counts committed games only — maybe & deferred are excluded.
   const plannedSpend = activeEntries.reduce((sum, e) => sum + priceOf(e), 0);
@@ -144,15 +158,11 @@ export function usePurchaseQueue(userId: string | null) {
     0
   );
 
-  // releasingSoon is informational — includes every non-purchased intent.
-  const releasingSoon = notPurchased.filter(e => {
-    if (!e.releaseDate) return false;
-    const diff = (new Date(e.releaseDate).getTime() - today.getTime()) / (1000 * 60 * 60 * 24);
-    return diff > 0 && diff <= 90;
-  }).length;
-
   return {
     entries,
+    watchEntries,
+    pendingLinks,
+    purchaseOnce,
     activeEntries,
     maybeEntries,
     deferredEntries,
@@ -160,6 +170,7 @@ export function usePurchaseQueue(userId: string | null) {
     availableEntries,
     purchasedEntries,
     loading,
+    loadFailed,
     plannedSpend,
     fullPriceSpend,
     maybeSpend,

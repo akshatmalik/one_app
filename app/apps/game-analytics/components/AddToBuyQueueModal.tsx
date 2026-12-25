@@ -6,6 +6,10 @@ import { searchRAWGGames, RAWGGameData } from '../lib/rawg-api';
 import { PurchaseQueueEntry, Game } from '../lib/types';
 import { getImpulseCheckData, getSuggestedTargetPrice } from '../lib/calculations';
 import { fetchCheapestPrice } from '../lib/price-fetch';
+import { samePurchase } from '../lib/purchase';
+import { BuyPlanFields } from './BuyPlanFields';
+import { planDraft, planUpdate } from '../lib/buy-plan';
+import { localPurchaseDate } from '../lib/purchase';
 import clsx from 'clsx';
 
 const PLATFORMS = ['PS5', 'PS4', 'Xbox Series', 'Xbox One', 'Switch', 'PC', 'Other'];
@@ -14,9 +18,10 @@ interface Props {
   onAdd: (data: Omit<PurchaseQueueEntry, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<unknown>;
   onClose: () => void;
   nextPriority: number;
-  wishlistGames?: { name: string; platform?: string; genre?: string; thumbnail?: string }[];
+  initialWishlist?: Game;
+  wishlistGames?: Game[];
   allGames?: Game[];
-  existingEntryNames?: string[];
+  existingEntries: PurchaseQueueEntry[];
 }
 
 function formatRelease(date: string | undefined): string {
@@ -33,11 +38,11 @@ function isUpcoming(date: string | undefined): boolean {
   return new Date(date) > new Date();
 }
 
-export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames = [], allGames = [], existingEntryNames = [] }: Props) {
+export function AddToBuyQueueModal({ initialWishlist, onAdd, onClose, nextPriority, wishlistGames = [], allGames = [], existingEntries }: Props) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<RAWGGameData[]>([]);
   const [searching, setSearching] = useState(false);
-  const [selected, setSelected] = useState<RAWGGameData | null>(null);
+  const [selected, setSelected] = useState<(RAWGGameData & { gameId?: string }) | null>(null);
   const [customName, setCustomName] = useState('');
   const [fetchingPrice, setFetchingPrice] = useState(false);
   const [fetchMsg, setFetchMsg] = useState<string | null>(null);
@@ -45,12 +50,14 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
   // Form fields
   const [platform, setPlatform] = useState('PS5');
   const [genre, setGenre] = useState('');
-  const [isDayOneBuy, setIsDayOneBuy] = useState(false);
+  const [plan, setPlan] = useState(() => planDraft());
+  const isDayOneBuy = plan.decision === 'now';
   const [targetPrice, setTargetPrice] = useState('');
   const [currentPrice, setCurrentPrice] = useState('');
-  const [msrpEstimate, setMsrpEstimate] = useState('70');
+  const [msrpEstimate, setMsrpEstimate] = useState('');
   const [releaseDate, setReleaseDate] = useState('');
   const [notes, setNotes] = useState('');
+  const [saveFailed, setSaveFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showWishlistImport, setShowWishlistImport] = useState(false);
 
@@ -58,11 +65,12 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (initialWishlist) handleWishlistImport(initialWishlist);
+    else inputRef.current?.focus();
+  }, [initialWishlist]);
 
   useEffect(() => {
-    if (query.length < 2) {
+    if (query.length < 2 || selected?.name === query) {
       setResults([]);
       return;
     }
@@ -77,7 +85,7 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
       }
     }, 400);
     return () => { if (searchTimer.current) clearTimeout(searchTimer.current); };
-  }, [query]);
+  }, [query, selected]);
 
   const handleSelect = (game: RAWGGameData) => {
     setSelected(game);
@@ -86,37 +94,45 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
     if (game.released) setReleaseDate(game.released);
   };
 
-  const handleWishlistImport = (wg: { name: string; platform?: string; genre?: string; thumbnail?: string }) => {
+  const handleWishlistImport = (wg: Game) => {
     setSelected({
-      id: 0,
+      gameId: wg.id,
+      id: wg.rawgId ?? 0,
       name: wg.name,
       backgroundImage: wg.thumbnail || null,
-      rating: 0,
-      released: '',
-      metacritic: null,
+      rating: wg.rawgRating ?? 0,
+      released: wg.releaseDate ?? '',
+      metacritic: wg.metacriticScore ?? null,
     });
     setQuery(wg.name);
+    setReleaseDate(wg.releaseDate ?? '');
     if (wg.platform) setPlatform(wg.platform);
     if (wg.genre) setGenre(wg.genre);
+    if (wg.price > 0) setTargetPrice(String(wg.price));
     setShowWishlistImport(false);
   };
 
+  const update = planUpdate(plan, Number(msrpEstimate), targetPrice ? Number(targetPrice) : undefined);
+  const invalid = !update || [targetPrice, currentPrice, msrpEstimate].some(value => Number(value) < 0);
   const handleSubmit = async () => {
     const name = selected?.name || customName.trim() || query.trim();
-    if (!name) return;
+    if (!name || saving || queueDuplicate || invalid || !update) return;
 
+    setSaveFailed(false);
     setSaving(true);
     try {
       await onAdd({
         gameName: name,
+        gameId: selected?.gameId,
+        rawgId: selected?.id || undefined,
         thumbnail: selected?.backgroundImage || undefined,
         platform,
         genre: genre || undefined,
         releaseDate: releaseDate || selected?.released || undefined,
         metacriticScore: selected?.metacritic || undefined,
         rawgRating: selected?.rating || undefined,
-        isDayOneBuy,
-        targetPrice: targetPrice ? parseFloat(targetPrice) : undefined,
+        ...update,
+        priceHistory: currentPrice ? [{ date: localPurchaseDate(), price: Number(currentPrice) }] : [],
         currentPrice: currentPrice ? parseFloat(currentPrice) : undefined,
         msrpEstimate: msrpEstimate ? parseFloat(msrpEstimate) : undefined,
         notes: notes.trim() || undefined,
@@ -125,6 +141,8 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
         addedAt: new Date().toISOString(),
       });
       onClose();
+    } catch {
+      setSaveFailed(true);
     } finally {
       setSaving(false);
     }
@@ -137,7 +155,9 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
   const ownedDuplicate = checkName.length > 1
     ? allGames.find(g => g.name.toLowerCase() === checkName && g.status !== 'Wishlist')
     : undefined;
-  const queueDuplicate = checkName.length > 1 && existingEntryNames.some(n => n.toLowerCase() === checkName);
+  const queueDuplicate = existingEntries.some(entry => !entry.purchased && samePurchase(entry, {
+    gameName: checkName, platform, gameId: selected?.gameId, rawgId: selected?.id,
+  }));
 
   // Live price lookup (B3)
   const handleFetchPrice = async () => {
@@ -148,6 +168,10 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
     try {
       const result = await fetchCheapestPrice(name);
       if (result) {
+        if (platform !== 'PC' || result.title.trim().toLowerCase() !== name.trim().toLowerCase()) {
+          setFetchMsg(`PC reference · ${result.title} $${result.price} · price unchanged`);
+          return;
+        }
         setCurrentPrice(result.price.toString());
         setFetchMsg(`${result.source}: $${result.price}`);
       } else {
@@ -203,9 +227,9 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
                 <p className="text-xs text-white/40">Select from wishlist</p>
               </div>
               <div className="max-h-48 overflow-y-auto">
-                {wishlistGames.map((wg, i) => (
+                {wishlistGames.map((wg) => (
                   <button
-                    key={i}
+                    key={wg.id}
                     onClick={() => handleWishlistImport(wg)}
                     className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-white/5 transition-colors text-left"
                   >
@@ -353,20 +377,6 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
             </p>
           </div>
 
-          {/* Day One toggle */}
-          <div className="flex items-center justify-between p-3 bg-white/[0.02] rounded-xl border border-white/5">
-            <div>
-              <div className="text-sm text-white/80">Day One Buy</div>
-              <div className="text-xs text-white/30 mt-0.5">Buy immediately on release / right now</div>
-            </div>
-            <button
-              onClick={() => setIsDayOneBuy(!isDayOneBuy)}
-              className={clsx('w-10 h-5 rounded-full transition-all relative', isDayOneBuy ? 'bg-emerald-500' : 'bg-white/10')}
-            >
-              <span className={clsx('absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all', isDayOneBuy ? 'left-5' : 'left-0.5')} />
-            </button>
-          </div>
-
           {/* Impulse Check Warning (Feature #8) */}
           {impulseCheck && isDayOneBuy && impulseCheck.dayOneCount > 0 && (
             <div className={clsx(
@@ -393,6 +403,7 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
             </div>
           )}
 
+          {saveFailed && <p role="alert" className="text-xs text-red-300">Couldn’t save this game. Try again.</p>}
           {/* Duplicate / owned guard (C3) */}
           {(ownedDuplicate || queueDuplicate) && (
             <div className="flex items-center gap-2 p-3 rounded-xl border border-amber-500/20 bg-amber-500/[0.06] text-xs">
@@ -415,7 +426,7 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
                   type="number"
                   value={msrpEstimate}
                   onChange={e => setMsrpEstimate(e.target.value)}
-                  placeholder="70"
+                  placeholder="Optional"
                   min="0"
                   className="w-full bg-white/5 border border-white/10 rounded-lg pl-7 pr-2 py-2 text-sm text-white focus:outline-none focus:border-white/20"
                 />
@@ -441,8 +452,8 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30 text-sm">$</span>
                 <input
                   type="number"
-                  value={targetPrice}
-                  onChange={e => setTargetPrice(e.target.value)}
+                  value={plan.percent ? update?.targetPrice ?? '' : targetPrice}
+                  onChange={e => { setPlan({ ...plan, percent: '' }); setTargetPrice(e.target.value); }}
                   placeholder="—"
                   min="0"
                   className="w-full bg-white/5 border border-white/10 rounded-lg pl-7 pr-2 py-2 text-sm text-white focus:outline-none focus:border-white/20"
@@ -451,8 +462,10 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
             </div>
           </div>
 
+          <BuyPlanFields plan={plan} change={setPlan} msrp={Number(msrpEstimate)} target={targetPrice ? Number(targetPrice) : undefined} />
+
           {/* Smart price suggestion (Feature #9) */}
-          {priceSuggestion && !targetPrice && (
+          {priceSuggestion && !targetPrice && !plan.percent && (
             <button
               onClick={() => setTargetPrice(priceSuggestion.suggestedPrice.toString())}
               className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-purple-500/[0.08] border border-purple-500/15 text-xs transition-all hover:bg-purple-500/15"
@@ -497,7 +510,7 @@ export function AddToBuyQueueModal({ onAdd, onClose, nextPriority, wishlistGames
           {/* Submit */}
           <button
             onClick={handleSubmit}
-            disabled={saving || (!displayName)}
+            disabled={invalid || saving || queueDuplicate || !displayName}
             className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium text-sm transition-all"
           >
             {saving ? 'Adding...' : `Add "${displayName || '...'}" to Buy Queue`}

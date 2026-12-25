@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
+import { formatSessionDuration, sessionHours } from '../lib/session-duration';
 import { Play, Pause, Square, X, Gamepad2, Check } from 'lucide-react';
 import clsx from 'clsx';
 import { SessionMood } from '../lib/types';
@@ -13,7 +15,7 @@ interface LiveSessionBarProps {
   isPaused: boolean;
   onPause: () => void;
   onResume: () => void;
-  onStopAndLog: (hours: number, mood?: SessionMood) => void;
+  onStopAndLog: (hours: number, mood?: SessionMood, notes?: string) => Promise<void>;
   onDiscard: () => void;
 }
 
@@ -36,17 +38,39 @@ export function LiveSessionBar({
 }: LiveSessionBarProps) {
   const [expanded, setExpanded] = useState(false);
   const [mood, setMood] = useState<SessionMood | undefined>();
-  const [hours, setHours] = useState(0);
+  const [notes, setNotes] = useState('');
+  const [minutes, setMinutes] = useState<string>();
+  const [seconds, setSeconds] = useState<string>();
+  const [resumeOnCancel, setResumeOnCancel] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
 
-  const liveHours = Math.round((elapsedMs / 3_600_000) * 10) / 10;
+  // Use the final paused timestamp, including the fraction since the last timer tick.
+  const elapsedSeconds = Math.max(1, Math.round(elapsedMs / 1000));
+  const mins = minutes ?? String(Math.floor(elapsedSeconds / 60));
+  const secs = seconds ?? String(elapsedSeconds % 60);
+  const hours = sessionHours(Number(mins), Number(secs));
 
   const handleStop = () => {
-    setHours(liveHours);
+    setResumeOnCancel(!isPaused);
+    if (!isPaused) onPause();
+    setMinutes(undefined);
+    setSeconds(undefined);
+    setError(false);
     setExpanded(true);
   };
 
-  const handleConfirmStop = () => {
-    onStopAndLog(Math.max(0.1, hours), mood);
+  const handleConfirmStop = async () => {
+    if (hours === null || saving) return;
+    setError(false);
+    setSaving(true);
+    try {
+      await onStopAndLog(hours, mood, notes.trim() || undefined);
+    } catch {
+      setError(true);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -55,7 +79,7 @@ export function LiveSessionBar({
         {!expanded ? (
           <div className="flex items-center gap-3 p-3">
             {thumbnail ? (
-              <img src={thumbnail} alt="" className="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
+              <Image unoptimized width={40} height={40} src={thumbnail} alt="" className="w-10 h-10 rounded-lg object-cover flex-shrink-0" />
             ) : (
               <div className="w-10 h-10 rounded-lg bg-purple-500/20 flex items-center justify-center flex-shrink-0">
                 <Gamepad2 size={18} className="text-purple-300" />
@@ -87,11 +111,15 @@ export function LiveSessionBar({
             </div>
           </div>
         ) : (
-          <div className="p-4">
+          <fieldset disabled={saving} className="p-4 max-h-[85dvh] overflow-y-auto">
             <div className="flex items-center justify-between mb-3">
               <p className="text-sm font-bold text-white/90">Stop & Log Session</p>
               <button
-                onClick={() => setExpanded(false)}
+                aria-label="Back to timer"
+                onClick={() => {
+                  setExpanded(false);
+                  if (resumeOnCancel) onResume();
+                }}
                 className="p-1 rounded-lg text-white/40 active:bg-white/10 transition-colors"
               >
                 <X size={16} />
@@ -99,26 +127,33 @@ export function LiveSessionBar({
             </div>
             <p className="text-xs text-white/40 mb-3 truncate">{gameName}</p>
 
-            <div className="mb-4">
-              <div className="flex items-center justify-between text-xs text-white/30 mb-1">
-                <span>Hours played</span>
-                <span className="text-white/70 font-semibold">{hours}h</span>
-              </div>
-              <input
-                type="range"
-                min="0.1"
-                max={Math.max(12, Math.ceil(liveHours))}
-                step="0.1"
-                value={hours}
-                onChange={(e) => setHours(parseFloat(e.target.value))}
-                className="w-full"
-              />
+            <div className="grid grid-cols-2 gap-2 mb-3 text-xs text-white/70">
+              <label>
+                Minutes
+                <input type="number" inputMode="numeric" min={0} step={1} value={mins}
+                  onChange={e => setMinutes(e.target.value)}
+                  className="block w-full mt-1 p-2 rounded-lg bg-white/5 text-white" />
+              </label>
+              <label>
+                Seconds
+                <input type="number" inputMode="numeric" min={0} max={59} step={1} value={secs}
+                  onChange={e => setSeconds(e.target.value)}
+                  className="block w-full mt-1 p-2 rounded-lg bg-white/5 text-white" />
+              </label>
             </div>
+            {hours === null && <p role="alert" className="text-xs text-amber-300 mb-3">Enter a positive duration with 0–59 seconds.</p>}
+            <label className="block mb-3 text-xs text-white/70">
+              Resume note (optional)
+              <textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)}
+                placeholder="Where should you pick up next time?"
+                className="block w-full mt-1 p-2 rounded-lg bg-white/5 text-white placeholder:text-white/40" />
+            </label>
 
             <div className="flex gap-2 mb-4">
               {MOOD_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
+                  aria-pressed={mood === opt.value}
                   onClick={() => setMood(mood === opt.value ? undefined : opt.value)}
                   className={clsx(
                     'flex-1 flex flex-col items-center gap-0.5 py-2 rounded-lg text-xs transition-colors',
@@ -133,22 +168,30 @@ export function LiveSessionBar({
               ))}
             </div>
 
+            {error && (
+              <p role="alert" className="text-xs text-amber-300 mb-3">
+                Couldn’t save this session. The timer is paused and your edits are here. Try again.
+              </p>
+            )}
             <div className="flex items-center gap-2">
               <button
+                disabled={hours === null || saving}
                 onClick={handleConfirmStop}
-                className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold bg-purple-600/30 text-purple-300 active:bg-purple-600/50 transition-colors"
+                className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold bg-purple-600/30 text-purple-300 active:bg-purple-600/50 disabled:opacity-50 transition-colors"
               >
-                <Check size={16} /> Save {hours}h
+                <Check size={16} /> {saving ? 'Saving…' : hours === null ? 'Save' : `Save ${formatSessionDuration(hours)}`}
               </button>
               <button
-                onClick={onDiscard}
+                onClick={() => {
+                  if (window.confirm('Discard this session and its notes?')) onDiscard();
+                }}
                 className="p-3 rounded-xl bg-white/5 text-white/30 active:bg-white/10 transition-colors"
                 title="Discard session"
               >
                 <X size={16} />
               </button>
             </div>
-          </div>
+          </fieldset>
         )}
       </div>
     </div>

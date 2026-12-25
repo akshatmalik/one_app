@@ -1,88 +1,60 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { format, startOfWeek } from 'date-fns';
 import { Game } from '../lib/types';
-import { generateWeeklyPlan, WeeklyPlanEntry } from '../lib/calculations';
+import { parseLocalDate, WeeklyPlanEntry } from '../lib/calculations';
+import { buildWeek, withSessionProgress } from '../lib/weekly-progress';
 import {
-  loadWeeklyPlan, saveWeeklyPlan, clearWeeklyPlan, archivePastWeek,
+  loadWeeklyPlan, saveWeeklyPlan, clearWeeklyPlan, archivePastWeek, planTotals,
   loadWeeklyPlanHistory, entryKey, StoredWeeklyPlan, WeeklyPlanHistoryItem,
 } from '../lib/weekly-plan-storage';
 
-const DEFAULT_HOURS_BUDGET = 10;
-
-function mondayOfISO(date: Date): string {
-  const d = new Date(date);
-  const dow = d.getDay();
-  d.setDate(d.getDate() + (dow === 0 ? -6 : 1 - dow));
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-export function useWeeklyPlan(userId: string | null, queueGames: Game[], allGames: Game[]) {
-  const [plan, setPlan] = useState<StoredWeeklyPlan | null>(null);
+export function useWeeklyPlan(
+  userId: string | null, queueGames: Game[], allGames: Game[], today: string, weeklyHours: number, ready: boolean,
+) {
+  const [stored, setStored] = useState<StoredWeeklyPlan | null>(null);
   const [history, setHistory] = useState<WeeklyPlanHistoryItem[]>([]);
-  const [hoursBudget, setHoursBudget] = useState(DEFAULT_HOURS_BUDGET);
+  const weekStart = format(startOfWeek(parseLocalDate(today), { weekStartsOn: 1 }), 'yyyy-MM-dd');
 
+  const gamesForArchive = useRef(allGames);
+  gamesForArchive.current = allGames;
   useEffect(() => {
-    const stored = loadWeeklyPlan(userId);
-    const currentWeekStart = mondayOfISO(new Date());
-    if (stored && stored.weekStart !== currentWeekStart) {
-      archivePastWeek(userId, stored);
-      setPlan(null);
-    } else {
-      setPlan(stored);
-      if (stored) setHoursBudget(stored.weeklyHoursBudget);
+    if (!ready) return;
+    const previous = loadWeeklyPlan(userId);
+    if (previous && previous.weekStart < weekStart) {
+      archivePastWeek(userId, withSessionProgress(previous, gamesForArchive.current));
+      clearWeeklyPlan(userId);
     }
+    setStored(previous?.weekStart === weekStart ? previous : null);
     setHistory(loadWeeklyPlanHistory(userId));
-  }, [userId]);
+  }, [userId, weekStart, ready]);
 
-  const generate = useCallback((budget: number) => {
-    const { entries, summary } = generateWeeklyPlan(queueGames, allGames, budget, new Date());
-    const newPlan: StoredWeeklyPlan = {
-      weekStart: summary.weekStart,
-      weekEnd: summary.weekEnd,
-      weeklyHoursBudget: budget,
-      entries,
-      entryState: {},
-      generatedAt: new Date().toISOString(),
-    };
-    setPlan(newPlan);
-    setHoursBudget(budget);
-    saveWeeklyPlan(userId, newPlan);
-  }, [userId, queueGames, allGames]);
+  const plan = useMemo(() => stored ? withSessionProgress(stored, allGames, today) : null, [stored, allGames, today]);
+  const save = (next: StoredWeeklyPlan) => {
+    if (next.weekStart !== weekStart) return;
+    setStored(next);
+    saveWeeklyPlan(userId, next);
+  };
+  const draft = () => buildWeek(queueGames, allGames, today, weeklyHours, stored);
 
-  const toggleDone = useCallback((entry: WeeklyPlanEntry, actualHours?: number) => {
-    setPlan(prev => {
-      if (!prev) return prev;
-      const key = entryKey(entry);
-      const current = prev.entryState[key];
-      const updated: StoredWeeklyPlan = {
-        ...prev,
-        entryState: {
-          ...prev.entryState,
-          [key]: current?.done ? { done: false } : { done: true, actualHours: actualHours ?? entry.plannedHours },
-        },
-      };
-      saveWeeklyPlan(userId, updated);
-      return updated;
-    });
-  }, [userId]);
+  const toggleDone = (entry: WeeklyPlanEntry) => {
+    if (!stored) return;
+    const key = entryKey(entry);
+    const entryState = { ...stored.entryState };
+    if (entryState[key]?.done) delete entryState[key];
+    else entryState[key] = { done: true, actualHours: entry.plannedHours };
+    save({ ...stored, entryState });
+  };
 
-  const clearPlan = useCallback(() => {
-    setPlan(null);
+  const clearPlan = () => {
+    setStored(null);
     clearWeeklyPlan(userId);
-  }, [userId]);
+  };
 
-  const adherence = useMemo(() => {
-    if (!plan || plan.entries.length === 0) return null;
-    const planned = plan.entries.reduce((s, e) => s + e.plannedHours, 0);
-    const actual = plan.entries.reduce((s, e) => {
-      const state = plan.entryState[entryKey(e)];
-      return s + (state?.done ? (state.actualHours ?? e.plannedHours) : 0);
-    }, 0);
-    return planned > 0 ? Math.round((actual / planned) * 100) : 0;
-  }, [plan]);
-
-  const lastWeekAdherence = history[0]?.adherence ?? null;
-
-  return { plan, history, hoursBudget, generate, toggleDone, clearPlan, adherence, lastWeekAdherence };
+  return {
+    plan, today, history, hoursBudget: weeklyHours, draft, save, toggleDone, clearPlan,
+    adherence: plan ? planTotals(plan).adherence : null,
+    lastWeekAdherence: history[0]?.adherence ?? null,
+  };
 }

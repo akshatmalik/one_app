@@ -1,14 +1,19 @@
 'use client';
 
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { Plus, Sparkles, Gamepad2, Clock, DollarSign, Star, TrendingUp, Eye, Trophy, Flame, BarChart3, Calendar, CalendarClock, CalendarPlus, List, MessageCircle, ListOrdered, ListPlus, Check, Heart, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Compass, Zap, Target, ArrowUpRight, ArrowDownRight, Minus, Shield, MoreVertical, Download, Upload, Gift, ShoppingCart, Search, X, Moon, CreditCard, Swords, Inbox, History, RefreshCw, Crown, Users, Users2, PiggyBank, Radar, Home, Play } from 'lucide-react';
+import { Plus, Sparkles, Gamepad2, Clock, DollarSign, Star, TrendingUp, Eye, Trophy, Flame, BarChart3, Calendar, CalendarClock, CalendarPlus, List, MessageCircle, ListOrdered, ListPlus, Check, Heart, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Compass, Zap, Target, ArrowUpRight, ArrowDownRight, Minus, Shield, Download, Upload, Gift, ShoppingCart, Search, X, Moon, CreditCard, Swords, Inbox, History, RefreshCw, Crown, Users, Users2, PiggyBank, Radar, Home, Play } from 'lucide-react';
 import { useGames } from './hooks/useGames';
 import { useAnalytics, GameWithMetrics } from './hooks/useAnalytics';
 import { useBudget } from './hooks/useBudget';
 import { useGameThumbnails } from './hooks/useGameThumbnails';
+import { useWeeklyPlan } from './hooks/useWeeklyPlan';
+import { usePlanningSettings } from './hooks/usePlanningSettings';
+import { rankTonight } from './lib/tonight';
+import { TonightCard, type TonightProps } from './components/TonightCard';
 import { useGameQueue } from './hooks/useGameQueue';
 import { useGameColors } from './hooks/useGameColors';
 import { useGameQuips } from './hooks/useGameQuips';
+import { formatSessionDuration } from './lib/session-duration';
 import { useLiveSession } from './hooks/useLiveSession';
 import { useGoals } from './hooks/useGoals';
 import { useAlerts } from './hooks/useAlerts';
@@ -18,23 +23,33 @@ import { GameForm } from './components/GameForm';
 import { PlayLogModal } from './components/PlayLogModal';
 import { TimelineView } from './components/TimelineView';
 import { StatsView } from './components/StatsView';
+import { LibraryShelves, useLibraryShelves } from './components/LibraryShelves';
+import { purchaseForecast } from './lib/purchase-forecast';
+import { forecastWindows, loadSaleWindows } from './lib/sale-windows';
+import { plusMatch } from './lib/buy-plan';
+import { ContinuePlaying } from './components/ContinuePlaying';
+import { buildPlaythroughTimeline, gameForecast } from './lib/timeline-estimator';
+import { format } from 'date-fns';
+import type { GameRecommendation } from './lib/types';
 import { AIChatTab } from './components/AIChatTab';
 import { AgentExecutors } from './lib/ai-actions';
 import { UpNextTab } from './components/UpNextTab';
 import { Game, GameStatus, PlayLog, GameRanking, GameAward, AwardPeriodType, GameTier, TierAssignmentMap, ReviewMessage } from './lib/types';
 import { useTierAssignments } from './hooks/useTierAssignments';
-import { gameRepository } from './lib/storage';
+import { createGameRepository } from './lib/storage';
 import { useRankings } from './hooks/useRankings';
 import { rankingRepository } from './lib/ranking-storage';
 import { rewindSamples } from './data/rewind-samples';
 import { BASELINE_GAMES_2025 } from './data/baseline-games';
 import { BASELINE_BUY_QUEUE } from './data/baseline-buy-queue';
 import { getBaselineReleaseRadar } from './data/baseline-release-radar';
-import { purchaseQueueRepository } from './lib/purchase-queue-storage';
+import { GamingNavigation, GamingView, initialView } from './components/GamingNavigation';
 import { recommendationRepository } from './lib/recommendation-storage';
 import { useAuthContext } from '@/lib/AuthContext';
 import { useToast } from '@/components/Toast';
-import { getROIRating, getWeekStatsForOffset, getGamesPlayedInTimeRange, getCompletionProbability, getGameHealthDot, getRelativeTime, getDaysContext, getSessionMomentum, getValueTrajectory, getGameSmartOneLiner, getFranchiseInfo, getProgressPercent, getShelfLife, parseLocalDate, getCardRarity, getRelationshipStatus, getGameStreak, getHeroNumber, getCardFreshness, getGameSections, getCardBackData, getContextualWhisper, getLibraryRank, getCardMoodPulse, getProgressRingData, getStatPopoverData, getWeekRecapData, getSmartNudges, getGamingCreditScore, getRotationStats, getSpendingForecast, getSpendingByMonth, getShelfLifeExpiry, formatRating, getRatingRank, getYearInReviewFullData, getBacklogTriageCandidates, GameAlert, getReplayCandidates, getWishlistAffordabilityPlan } from './lib/calculations';
+import { getROIRating, getCompletionProbability, getGameHealthDot, getRelativeTime, getDaysContext, getSessionMomentum, getValueTrajectory, getGameSmartOneLiner, getFranchiseInfo, getProgressPercent, getShelfLife, parseLocalDate, getCardRarity, getRelationshipStatus, getGameStreak, getHeroNumber, getCardFreshness, getGameSections, getCardBackData, getContextualWhisper, getLibraryRank, getCardMoodPulse, getProgressRingData, getStatPopoverData, getWeekRecapData, getSmartNudges, getGamingCreditScore, getRotationStats, getSpendingForecast, getSpendingByMonth, getShelfLifeExpiry, formatRating, getRatingRank, getYearInReviewFullData, getBacklogTriageCandidates, GameAlert, getReplayCandidates, getWishlistAffordabilityPlan } from './lib/calculations';
+import { coachSnapshot, type CoachPlanning } from './lib/coach-context';
+import { TodayPlan } from './components/TodayPlan';
 import { TodayDashboard } from './components/TodayDashboard';
 import { ActivityPulse } from './components/ActivityPulse';
 import { RandomPicker } from './components/RandomPicker';
@@ -44,11 +59,15 @@ import { LiveSessionBar } from './components/LiveSessionBar';
 import { DiscoverTab } from './components/DiscoverTab';
 import { ReleaseRadarTab } from './components/ReleaseRadarTab';
 import { LeaderboardTab } from './components/LeaderboardTab';
+import { AddToBuyQueueModal } from './components/AddToBuyQueueModal';
+import { samePurchase } from './lib/purchase';
 import { BuyQueueTab } from './components/BuyQueueTab';
 import { TimelineEstimatorTab } from './components/TimelineEstimatorTab';
 import { usePurchaseQueue } from './hooks/usePurchaseQueue';
 import { RatingStars } from './components/RatingStars';
 import { MomentumDots } from './components/MomentumDots';
+import { cardRanks } from './lib/card-rank';
+import { CardLenses, CardStylePicker, EnhancedCard, useCardStyle, type CardSettings } from './components/EnhancedCard';
 import { ProgressRing } from './components/ProgressRing';
 import { ExportPanel } from './components/ExportPanel';
 import { ImportModal } from './components/ImportModal';
@@ -89,8 +108,7 @@ import { useMissedPlaytimeCheckIn } from './hooks/useMissedPlaytimeCheckIn';
 import { CatchUpSessionInput, MissedDaySubmission, MissedPlaytimeCheckInModal } from './components/MissedPlaytimeCheckInModal';
 import clsx from 'clsx';
 
-type ViewMode = 'all' | 'owned' | 'wishlist' | 'ps-plus';
-type TabMode = 'today' | 'games' | 'timeline' | 'stats' | 'ai-coach' | 'up-next' | 'discover' | 'release-radar' | 'leaderboard' | 'buy-queue' | 'estimator';
+type ViewMode = 'all' | 'owned' | 'wishlist' | 'ps-plus' | 'short' | 'unplayed' | 'paused' | 'forgotten';
 type CardViewMode = 'poster' | 'compact';
 
 function getValueColor(rating: string): string {
@@ -171,25 +189,41 @@ function getTopAwardBadge(awards: GameAward[]): { label: string; color: string; 
   return { label: meta.short, color: meta.color, bg: meta.bg, count: total };
 }
 
+function LoadingGaming() {
+  return (
+    <div className="min-h-[calc(100vh-60px)] flex items-center justify-center">
+      <p role="status" className="text-white/50">Loading games…</p>
+    </div>
+  );
+}
+
 export default function GameAnalyticsPage() {
-  const { user, loading: authLoading } = useAuthContext();
+  const { user, loading } = useAuthContext();
+  if (loading) return <LoadingGaming />;
+  // Discard pending dialogs, AI conversations and in-flight reads when accounts change.
+  return <GamingWorkspace key={user?.uid ?? 'local-user'} />;
+}
+
+function GamingWorkspace() {
+  const { user } = useAuthContext();
   const { showToast } = useToast();
   const { games, loading, error, addGame, updateGame, updateManyGames, deleteGame, refresh } = useGames(user?.uid ?? null);
   const missedPlaytimeCheckIn = useMissedPlaytimeCheckIn(
     user?.uid ?? 'local-user',
     games,
-    !authLoading && !loading,
+    !loading,
   );
   const librarySnapshots = useLibrarySnapshots(user?.uid ?? null, games, loading, { addGame, updateGame, deleteGame });
   const timeCapsules = useTimeCapsules(user?.uid ?? null, games);
   const { pending: pendingUndo, showUndo, dismiss: dismissUndo, confirmUndo } = useUndoToast();
   const { gamesWithMetrics, summary } = useAnalytics(games);
   const { budgets, setBudget } = useBudget(user?.uid ?? null);
-  const { entries: purchaseQueueEntries, upcomingEntries, addEntry: addPurchaseEntry } = usePurchaseQueue(user?.uid ?? null);
+  const purchaseQueue = usePurchaseQueue(user?.uid ?? null, games);
+  const { entries: purchaseQueueEntries, upcomingEntries, addEntry: addPurchaseEntry } = purchaseQueue;
   const { loading: thumbnailsLoading, fetchedCount } = useGameThumbnails(games, updateGame);
   const gameColors = useGameColors(games);
   const { quips: gameQuips } = useGameQuips(games, user?.uid ?? null);
-  const liveSession = useLiveSession();
+  const liveSession = useLiveSession(user?.uid ?? null, games);
   const { goals } = useGoals(user?.uid ?? null);
   const alertsLiveSession = useMemo(
     () => liveSession.activeSession
@@ -208,9 +242,11 @@ export default function GameAnalyticsPage() {
     snoozeAlert,
     mutedCategories: alertsMutedCategories,
     toggleCategoryMute: toggleAlertCategoryMute,
-  } = useAlerts(games, budgets, goals, user?.uid ?? null, alertsLiveSession, purchaseQueueEntries);
-  const { rankings: allTimeRankings } = useRankings(user?.uid ?? null, 'all', 'all');
+  } = useAlerts(games, budgets, goals, user?.uid ?? null, alertsLiveSession, purchaseQueue.watchEntries);
+  const { rankings: allTimeRankings, battles: allTimeBattles } = useRankings(user?.uid ?? null, 'all', 'all');
   const { assignments: allTimeTiers } = useTierAssignments(user?.uid ?? null, 'all');
+  const cardStandings = useMemo(() => cardRanks(games, allTimeRankings, allTimeBattles),
+    [games, allTimeRankings, allTimeBattles]);
   const eloByGameId = useMemo(() => {
     const map = new Map<string, GameRanking>();
     for (const r of allTimeRankings) map.set(r.gameId, r);
@@ -250,6 +286,11 @@ export default function GameAnalyticsPage() {
     clearUpcoming,
     isInQueue,
   } = useGameQueue(games, updateManyGames);
+  const { today, settings, changeSettings } = usePlanningSettings(user?.uid ?? 'local-user', games);
+  const weeklyPlan = useWeeklyPlan(user?.uid ?? null, queuedGames, games, today, settings.weeklyHours, !loading);
+  const [tonightMinutes, setTonightMinutes] = useState(90);
+  const tonightPicks = useMemo(() => rankTonight(gamesWithMetrics, weeklyPlan.plan, today, tonightMinutes),
+    [gamesWithMetrics, weeklyPlan.plan, today, tonightMinutes]);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingGame, setEditingGame] = useState<GameWithMetrics | null>(null);
   const [playLogGame, setPlayLogGame] = useState<GameWithMetrics | null>(null);
@@ -258,13 +299,33 @@ export default function GameAnalyticsPage() {
   const [ratingSession, setRatingSession] = useState<RatingSession | null>(null);
   const ratings = useMemo(() => ratingSummary(games), [games]);
   const [viewMode, setViewMode] = useState<ViewMode>('all');
-  const [tabMode, setTabMode] = useState<TabMode>(() => {
-    // "Continue where you left off" — restore the last viewed tab.
-    if (typeof window === 'undefined') return 'games';
-    const saved = localStorage.getItem('ga-last-tab') as TabMode | null;
-    const valid: TabMode[] = ['today', 'games', 'timeline', 'stats', 'ai-coach', 'up-next', 'discover', 'release-radar', 'leaderboard', 'buy-queue', 'estimator'];
-    return saved && valid.includes(saved) ? saved : 'games';
+  const cardStyle = useCardStyle();
+  const [tabMode, setTabMode] = useState<GamingView>(initialView);
+  const [subscriptionGames,setSubscriptionGames] = useState<GameRecommendation[]>([]);
+  useEffect(() => {
+    setSubscriptionGames([]);
+    if (tabMode !== 'buy-queue' && tabMode !== 'estimator' && tabMode !== 'games') return;
+    let live = true;
+    recommendationRepository.setUserId(user?.uid ?? '');
+    recommendationRepository.getAll().then(recs => {
+      if (live) setSubscriptionGames(recs.filter(r => r.subscriptionService === 'PS Plus'));
+    }).catch(() => { if (live) setSubscriptionGames([]); });
+    return () => { live = false; };
+  },[tabMode,user?.uid]);
+  const playTimeline = useMemo(() => buildPlaythroughTimeline(
+    queuedGames.filter(g => !['Completed','Abandoned'].includes(g.status)), settings.weeklyHours, parseLocalDate(today), games,
+  ),[queuedGames,settings.weeklyHours,today,games]);
+  const monthKey = 'ga-month-limits-' + (user?.uid ?? 'local-user');
+  const [months,setMonths] = useState<Record<string,number>>(() => {
+    try { return JSON.parse(localStorage.getItem(monthKey) || '{}') ?? {}; } catch { return {}; }
   });
+  const setMonth = (period: string, amount?: number) => {
+    const next = JSON.parse(localStorage.getItem(monthKey) || '{}') ?? {};
+    if (amount == null) delete next[period]; else next[period] = amount;
+    localStorage.setItem(monthKey,JSON.stringify(next));
+    setMonths(next);
+  };
+  const [coach, setCoach] = useState<{ gameId?: string; minimized?: boolean } | null>(null);
   useEffect(() => {
     if (typeof window !== 'undefined') localStorage.setItem('ga-last-tab', tabMode);
   }, [tabMode]);
@@ -287,6 +348,7 @@ export default function GameAnalyticsPage() {
   const [showTimeCapsule, setShowTimeCapsule] = useState(false);
   const [showSteamSync, setShowSteamSync] = useState(false);
   const [showAchievementHunter, setShowAchievementHunter] = useState(false);
+  const [purchaseDraft, setPurchaseDraft] = useState<Game | null>(null);
   const [showWishlistPlanner, setShowWishlistPlanner] = useState(false);
   const [showReplayRadar, setShowReplayRadar] = useState(false);
   const [showCalendarSync, setShowCalendarSync] = useState(false);
@@ -302,14 +364,15 @@ export default function GameAnalyticsPage() {
   const [showMeVsMe, setShowMeVsMe] = useState(false);
   const [showVersusModal, setShowVersusModal] = useState(false);
   const [showCoOpMatch, setShowCoOpMatch] = useState(false);
-  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showAwardsHub, setShowAwardsHub] = useState(false);
-  const [detailGame, setDetailGame] = useState<GameWithMetrics | null>(null);
+  const [detailGameId, setDetailGameId] = useState<string | null>(null);
+  const detailGame = detailGameId ? gamesWithMetrics.find(game => game.id === detailGameId) : null;
+  const setDetailGame = (game: GameWithMetrics | null) => setDetailGameId(game?.id ?? null);
   const [reviewChatGame, setReviewChatGame] = useState<GameWithMetrics | null>(null);
   const [compareGame, setCompareGame] = useState<GameWithMetrics | null>(null);
   const [statsCollapsed, setStatsCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
-    return localStorage.getItem('ga-stats-collapsed') === 'true';
+    return localStorage.getItem('ga-stats-collapsed') !== 'false';
   });
   const [cardViewMode, setCardViewMode] = useState<CardViewMode>(() => {
     if (typeof window === 'undefined') return 'poster';
@@ -322,9 +385,8 @@ export default function GameAnalyticsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [recapCollapsed, setRecapCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;
-    return localStorage.getItem('ga-recap-collapsed') === 'true';
+    return localStorage.getItem('ga-recap-collapsed') !== 'false';
   });
-  const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showErrorLog, setShowErrorLog] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showPlayTonight, setShowPlayTonight] = useState(false);
@@ -337,7 +399,7 @@ export default function GameAnalyticsPage() {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setShowGlobalPalette(v => !v);
+        if (!document.querySelector('dialog[open]')) setShowGlobalPalette(v => !v);
       }
     };
     window.addEventListener('keydown', handler);
@@ -347,8 +409,8 @@ export default function GameAnalyticsPage() {
   // Week recap data for header strip
   const weekRecap = useMemo(() => {
     if (games.length === 0) return null;
-    return getWeekRecapData(games);
-  }, [games]);
+    return getWeekRecapData(games,parseLocalDate(today));
+  }, [games,today]);
 
   // Smart nudges for the title subtitle
   const smartNudges = useMemo(() => getSmartNudges(games), [games]);
@@ -387,13 +449,45 @@ export default function GameAnalyticsPage() {
 
   // This year's spending (for buy queue budget bar)
   const currentYearSpent = useMemo(() => {
-    const year = new Date().getFullYear();
+    const year = Number(today.slice(0, 4));
     // Free / subscription games don't cost money — exclude them from spend.
     const byMonth = getSpendingByMonth(games.filter(g => !g.acquiredFree));
     return Object.entries(byMonth)
       .filter(([key]) => key.startsWith(String(year)))
       .reduce((sum, [, val]) => sum + val, 0);
-  }, [games]);
+  }, [games, today]);
+
+  const remainingMonth = useMemo(() => {
+    const key = today.slice(0,7);
+    const limit = months[key];
+    if (limit == null) return null;
+    return Math.max(0,limit - (getSpendingByMonth(games.filter(g=>!g.acquiredFree))[key] ?? 0));
+  }, [today,months,games]);
+  const forecastEntries = useMemo(() => purchaseQueue.watchEntries.filter(p => !plusMatch(p,subscriptionGames)),
+    [purchaseQueue.watchEntries,subscriptionGames]);
+  const plannedPlayDates = useMemo(() => {
+    if (tabMode !== 'buy-queue') return {};
+    const sale = forecastWindows(parseLocalDate(today),loadSaleWindows(user?.uid ?? null)).find(w=>w.start>today);
+    const forecast = purchaseForecast({
+      today:parseLocalDate(today),target:parseLocalDate(sale?.start ?? today), weeklyHours:settings.weeklyHours,
+      games,queue:queuedGames,watchEntries:forecastEntries,availableBudget:remainingMonth,
+    });
+    return Object.fromEntries([
+      ...playTimeline.map(row => [row.game.id,format(row.startDate,'yyyy-MM-dd')]),
+      ...forecast.picks.map(p=>[p.entry.id,format(p.playOn,'yyyy-MM-dd')]),
+    ]);
+  },[tabMode,user?.uid,today,settings.weeklyHours,games,queuedGames,forecastEntries,remainingMonth,playTimeline]);
+  const shelves = useLibraryShelves(user?.uid ?? 'local-user', gamesWithMetrics, today);
+
+  const coachPlanning = useMemo<CoachPlanning>(() => ({
+    view: tabMode, today, focus: games.find(game => game.id === coach?.gameId),
+    picks: tonightPicks, minutes: tonightMinutes, weeklyHours: settings.weeklyHours,
+    plan: weeklyPlan.plan, purchases: purchaseQueueEntries, yearSpent: currentYearSpent,
+    annualBudget: budgets.find(b => b.year === Number(today.slice(0, 4)))?.yearlyBudget ?? null,
+  }), [tabMode, today, games, coach?.gameId, tonightPicks, tonightMinutes, settings.weeklyHours,
+       weeklyPlan.plan, purchaseQueueEntries, currentYearSpent, budgets]);
+  const overview = useMemo(() => tabMode === 'today' ? coachSnapshot(games, coachPlanning, false, false) : null,
+    [games, tabMode, coachPlanning]);
 
   // Spending forecast
   const forecast = useMemo(() => {
@@ -423,22 +517,6 @@ export default function GameAnalyticsPage() {
     setWishlistPriorityOrder(orderedIds);
     saveWishlistPriority(user?.uid ?? '', orderedIds);
   };
-
-  // Calculate week and month data for AI chat
-  const weekData = useMemo(() => {
-    try {
-      return getWeekStatsForOffset(games, -1); // Current week
-    } catch (e) {
-      return null;
-    }
-  }, [games]);
-
-  const monthGames = useMemo(() => {
-    const now = new Date();
-    const monthAgo = new Date(now);
-    monthAgo.setMonth(monthAgo.getMonth() - 1);
-    return getGamesPlayedInTimeRange(games, monthAgo, now);
-  }, [games]);
 
   const handleComplete = async (game: Game) => {
     try {
@@ -585,26 +663,28 @@ export default function GameAnalyticsPage() {
   };
 
   const handleSavePlayLogs = async (playLogs: PlayLog[]) => {
-    if (!playLogGame) return;
+    if (!playLogGame || !games.some(g => g.id === playLogGame.id)) {
+      throw new Error('This game is no longer in your library.');
+    }
 
     // Check if this is the first play session for a backlog game
-    const isFirstSession = playLogGame.status === 'Not Started' &&
-                          (!playLogGame.playLogs || playLogGame.playLogs.length === 0) &&
-                          playLogs.length > 0;
+    const isFirstSession = playLogGame.status === 'Not Started' && playLogs.length > 0;
+    const resumed = playLogGame.status === 'Pick Up Later' && playLogs.some(log =>
+      !playLogGame.playLogs?.some(old => old.id === log.id) && log.date === today);
 
     const updates: Partial<Game> = {
-      playLogs,
+      playLogs: [...playLogs].sort((a, b) => b.date.localeCompare(a.date)),
     };
 
     // Auto-start game on first play session
-    if (isFirstSession) {
+    if (isFirstSession || resumed) {
       // Find the earliest date from the new logs
       const earliestLog = playLogs.reduce((earliest, log) => {
         return parseLocalDate(log.date) < parseLocalDate(earliest.date) ? log : earliest;
       });
 
       updates.status = 'In Progress';
-      updates.startDate = earliestLog.date;
+      updates.startDate = playLogGame.startDate ?? earliestLog.date;
     }
 
     await updateGame(playLogGame.id, updates);
@@ -612,7 +692,7 @@ export default function GameAnalyticsPage() {
     showToast(isFirstSession ? 'Game started! Sessions saved' : 'Play sessions saved', 'success');
   };
 
-  const handleQuickLog = async (game: GameWithMetrics, hours: number, opts?: { mood?: PlayLog['mood']; date?: string }) => {
+  const handleQuickLog = async (game: GameWithMetrics, hours: number, opts?: { mood?: PlayLog['mood']; date?: string; notes?: string }) => {
     const now = new Date();
     const dateStr = opts?.date ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const newLog: PlayLog = {
@@ -620,17 +700,18 @@ export default function GameAnalyticsPage() {
       date: dateStr,
       hours,
       ...(opts?.mood ? { mood: opts.mood } : {}),
+      ...(opts?.notes?.trim() ? { notes: opts.notes.trim() } : {}),
     };
     const existingLogs = game.playLogs || [];
-    const updates: Partial<Game> = { playLogs: [...existingLogs, newLog] };
+    const updates: Partial<Game> = { playLogs: [...existingLogs, newLog].sort((a, b) => b.date.localeCompare(a.date)) };
 
-    if (game.status === 'Not Started' && existingLogs.length === 0) {
+    if (game.status === 'Not Started' || game.status === 'Pick Up Later') {
       updates.status = 'In Progress';
-      updates.startDate = dateStr;
+      updates.startDate = game.startDate || dateStr;
     }
 
     await updateGame(game.id, updates);
-    showToast(`Logged ${hours}h`, 'success');
+    showToast(`Logged ${formatSessionDuration(hours)}`, 'success');
   };
 
   const handleMissedPlaytimeSave = async (days: MissedDaySubmission[]) => {
@@ -715,7 +796,7 @@ export default function GameAnalyticsPage() {
   };
 
   const handleStartTimer = (game: GameWithMetrics) => {
-    if (liveSession.activeSession && liveSession.activeSession.gameId !== game.id) {
+    if (liveSession.activeSession) {
       showToast('Stop the current timer before starting a new one', 'error');
       return;
     }
@@ -723,15 +804,24 @@ export default function GameAnalyticsPage() {
     showToast(`Timer started for ${game.name}`, 'success');
   };
 
-  const handleStopTimerAndLog = async (hours: number, mood?: PlayLog['mood']) => {
+  const tonightProps: TonightProps = {
+    picks: tonightPicks,
+    minutes: tonightMinutes,
+    onOpenGame: setDetailGame,
+    onStartTimer: handleStartTimer,
+    timerActive: !!liveSession.activeSession,
+    onAskCoach: game => setCoach({ gameId: game.id }),
+  };
+
+  const handleStopTimerAndLog = async (hours: number, mood?: PlayLog['mood'], notes?: string) => {
     const target = liveSession.activeSession;
-    const result = liveSession.stop();
-    if (!target || !result) return;
+    if (!target) throw new Error('This timer is no longer active.');
     const game = gamesWithMetrics.find((g) => g.id === target.gameId);
-    if (!game) return;
-    const started = new Date(result.firstStartedAt);
+    if (!game) throw new Error('This game is no longer in your library.');
+    const started = new Date(target.firstStartedAt);
     const dateStr = `${started.getFullYear()}-${String(started.getMonth() + 1).padStart(2, '0')}-${String(started.getDate()).padStart(2, '0')}`;
-    await handleQuickLog(game, hours, { mood, date: dateStr });
+    await handleQuickLog(game, hours, { mood, notes, date: dateStr });
+    liveSession.stop();
   };
 
   const handleDiscardTimer = () => {
@@ -754,15 +844,14 @@ export default function GameAnalyticsPage() {
     if (seeding || games.length) return;
     setSeeding(true);
     try {
-      gameRepository.setUserId(user?.uid || 'local-user');
+      const gameRepository = createGameRepository(user?.uid ?? null);
       for (const gameData of [...BASELINE_GAMES_2025, ...rewindSamples()]) {
         await gameRepository.create(gameData);
       }
 
       // Seed sample Buy Queue entries so the budget tools have data to test against.
-      purchaseQueueRepository.setUserId(user?.uid || 'local-user');
       for (const entry of BASELINE_BUY_QUEUE) {
-        await purchaseQueueRepository.create(entry);
+        await addPurchaseEntry(entry);
       }
 
       // Seed both sides of Release Radar so My Radar and AI Picks are testable
@@ -810,7 +899,7 @@ export default function GameAnalyticsPage() {
     } catch { /* non-critical */ }
   }, [user?.uid, allTimeRankings]);
 
-  // Executors the AI Coach uses to perform confirmed actions. All route through
+  // Executors the Assistant uses to perform confirmed actions. All route through
   // the existing hooks so per-user storage rules and optimistic UI still apply.
   const aiExecutors: AgentExecutors = useMemo(() => ({
     addGame,
@@ -835,17 +924,17 @@ export default function GameAnalyticsPage() {
     }
   };
 
-  if (authLoading || loading) {
-    return (
-      <div className="min-h-[calc(100vh-60px)] flex items-center justify-center">
-        <p className="text-white/30">Loading...</p>
-      </div>
-    );
-  }
+  if (loading) return <LoadingGaming />;
 
-  const filteredGames = gamesWithMetrics
+  const continuePlaying = <ContinuePlaying games={gamesWithMetrics} today={today} {...tonightProps}
+    onFinish={handleComplete} onLog={handleOpenPlayLog} />;
+  const filteredGames = shelves.games
     .filter(g => matchesRating(g, ratingFilter))
     .filter(g => {
+      if (viewMode === 'unplayed') return g.status === 'Not Started' && !g.totalHours;
+      if (viewMode === 'paused') return g.status === 'Pick Up Later';
+      if (viewMode === 'short') return !!g.expectedHours && g.expectedHours > g.totalHours && g.expectedHours - g.totalHours <= 5 && ['In Progress','Pick Up Later','Not Started'].includes(g.status);
+      if (viewMode === 'forgotten') return g.status === 'In Progress' && !!g.playLogs?.length && g.playLogs.every(log => Date.parse(today) - Date.parse(log.date) >= 30 * 86400000);
       if (viewMode === 'owned') return g.status !== 'Wishlist';
       if (viewMode === 'wishlist') return g.status === 'Wishlist';
       if (viewMode === 'ps-plus') return g.acquiredFree && g.subscriptionSource === 'PS Plus';
@@ -894,18 +983,28 @@ export default function GameAnalyticsPage() {
 
   const hasActiveBacklog = games.filter(g => g.status !== 'Wishlist' && g.status !== 'Completed' && g.status !== 'Abandoned').length > 0;
 
+  const inBuyQueue = (game: Game) => purchaseQueueEntries.some(entry => !entry.purchased && samePurchase(entry, {
+    gameId: game.id, gameName: game.name, platform: game.platform, rawgId: game.rawgId,
+  }));
+  const planPurchase = (game: Game) => {
+    setDetailGame(null);
+    if (inBuyQueue(game)) setTabMode('buy-queue');
+    else setPurchaseDraft(game);
+  };
+
   const paletteCommands: PaletteCommand[] = [
     // Navigate — jump straight to any tab
-    { id: 'nav-games', label: 'Games', subtitle: 'Your full library', group: 'Navigate', icon: <List size={15} />, onRun: () => setTabMode('games') },
+    { id: 'nav-today', label: 'Today', subtitle: 'Tonight’s pick and daily activity', group: 'Navigate', icon: <Home size={15} />, onRun: () => setTabMode('today') },
+    { id: 'nav-games', label: 'Library', keywords: 'games', subtitle: 'Your full library', group: 'Navigate', icon: <List size={15} />, onRun: () => setTabMode('games') },
     { id: 'nav-timeline', label: 'Timeline', subtitle: 'Monthly history of events', group: 'Navigate', icon: <Calendar size={15} />, onRun: () => setTabMode('timeline') },
     { id: 'nav-stats', label: 'Stats', subtitle: 'Charts, trophies, breakdowns', group: 'Navigate', icon: <BarChart3 size={15} />, onRun: () => setTabMode('stats') },
-    { id: 'nav-ai-coach', label: 'AI Coach', subtitle: 'Chat about your gaming habits', group: 'Navigate', icon: <MessageCircle size={15} />, onRun: () => setTabMode('ai-coach') },
-    { id: 'nav-up-next', label: 'Up Next', subtitle: 'Priority queue', group: 'Navigate', icon: <ListOrdered size={15} />, onRun: () => setTabMode('up-next') },
+    { id: 'nav-ai-coach', label: 'Assistant', subtitle: 'Paste a conversation, plan purchases or update games', group: 'Navigate', icon: <MessageCircle size={15} />, onRun: () => setCoach({}) },
+    { id: 'nav-up-next', label: 'Up Next', subtitle: 'Plan your week and play order', group: 'Navigate', icon: <ListOrdered size={15} />, onRun: () => setTabMode('up-next') },
     { id: 'nav-discover', label: 'Discover', subtitle: 'Recommendations & PS Plus', group: 'Navigate', icon: <Compass size={15} />, onRun: () => setTabMode('discover') },
     { id: 'nav-release-radar', label: 'Release Radar', subtitle: 'Upcoming games, dates, and AI picks', group: 'Navigate', icon: <Radar size={15} />, onRun: () => setTabMode('release-radar') },
     { id: 'nav-leaderboard', label: 'Ranks', subtitle: 'Leaderboards & rival check', group: 'Navigate', icon: <Trophy size={15} />, onRun: () => setTabMode('leaderboard') },
     { id: 'nav-buy-queue', label: 'Buy Queue', subtitle: 'Games you plan to buy', group: 'Navigate', icon: <ShoppingCart size={15} />, onRun: () => setTabMode('buy-queue') },
-    { id: 'nav-estimator', label: 'Timeline Estimator', subtitle: 'Project when you’ll finish your backlog', group: 'Navigate', icon: <CalendarClock size={15} />, onRun: () => setTabMode('estimator') },
+    { id: 'nav-estimator', label: 'Finish dates', keywords: 'plan timeline estimator what if', subtitle: 'Compare queue orders and finish dates', group: 'Navigate', icon: <CalendarClock size={15} />, onRun: () => setTabMode('estimator') },
     // Actions
     { id: 'action-add-game', label: 'Add Game', subtitle: 'Log a new purchase or wishlist item', group: 'Actions', icon: <Plus size={15} />, onRun: () => setIsFormOpen(true) },
     ...(hasActiveBacklog ? [{ id: 'action-play-tonight', label: 'Play Tonight', subtitle: 'Get a pick for tonight’s session', group: 'Actions' as const, icon: <Moon size={15} />, onRun: () => setShowPlayTonight(true) }] : []),
@@ -948,19 +1047,16 @@ export default function GameAnalyticsPage() {
       {rewind && <GameRewind key={user?.uid ?? 'local-user'} games={games} startSample={rewind === 'sample'}
         onClose={() => setRewind(false)} />}
       {/* Header */}
-      <div className="px-6 pt-8 pb-6 border-b border-white/5">
+      <div className="px-3 py-3 sm:px-6 border-b border-white/5">
         <div className="max-w-6xl mx-auto">
           {/* Title Row — Dynamic */}
-          <div className="flex items-center justify-between mb-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
-              <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-                {games.length > 0 ? (
-                  <>Your <span className="text-purple-400">{summary.totalGames}</span>-Game Collection</>
-                ) : (
-                  'Games'
-                )}
+              <h1 className="flex flex-wrap items-center gap-2 text-xl sm:text-2xl font-bold text-white tracking-tight">
+                Gaming
+                {games.length > 0 && <span className="text-sm font-normal tracking-normal text-purple-300">{summary.totalGames} games</span>}
               </h1>
-              <div className="flex items-center gap-3 mt-1 min-w-0">
+              <div className="mt-1 hidden min-w-0 items-center gap-3 lg:flex">
                 {smartNudges.length > 0 ? (
                   <p className="text-white/40 text-sm italic truncate transition-opacity duration-500">
                     {smartNudges[nudgeIndex % smartNudges.length]?.text}
@@ -970,16 +1066,7 @@ export default function GameAnalyticsPage() {
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2 flex-shrink-0">
-              {/* Global Command Palette trigger */}
-              <button
-                onClick={() => setShowGlobalPalette(true)}
-                title="Search games & actions (⌘K)"
-                className="flex items-center gap-2 px-3 py-2 bg-white/5 text-white/60 hover:text-white/80 rounded-lg transition-all text-sm"
-              >
-                <Search size={16} />
-                <kbd className="hidden sm:inline-block text-[10px] text-white/30 border border-white/10 rounded px-1 py-0.5">⌘K</kbd>
-              </button>
+            <div className="shrink-0">
               {/* Trophy Showcase */}
               {games.length > 0 && (
                 <TrophyShowcase
@@ -999,75 +1086,33 @@ export default function GameAnalyticsPage() {
                   {seeding ? 'Loading…' : 'Load Samples'}
                 </button>
               )}
-              {/* Command Palette */}
-              <div className="relative">
-                <button
-                  onClick={() => setShowCommandPalette(!showCommandPalette)}
-                  className="flex items-center gap-2 px-3 py-2 bg-white/5 text-white/60 hover:text-white/80 rounded-lg transition-all text-sm"
-                  title="More actions"
-                >
-                  <MoreVertical size={16} />
-                </button>
-                {showCommandPalette && (
-                  <>
-                    <div className="fixed inset-0 z-40" onClick={() => setShowCommandPalette(false)} />
-                    <div className="absolute right-0 top-full mt-1 z-50 bg-[#1a1a2e] border border-white/10 rounded-xl shadow-2xl py-1 min-w-[180px]">
-                      <button onClick={() => { setRewind(true); setShowCommandPalette(false); }}
-                        className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-amber-200 hover:bg-white/5">
-                        <Crown size={14} /> Game Rewind
-                      </button>
-                      {games.filter(g => g.status !== 'Wishlist' && g.status !== 'Completed' && g.status !== 'Abandoned').length > 0 && (
-                        <button
-                          onClick={() => { setShowPlayTonight(true); setShowCommandPalette(false); }}
-                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-white/70 hover:text-white hover:bg-white/5 transition-all"
-                        >
-                          <Moon size={14} className="text-indigo-400" /> Play Tonight
-                        </button>
-                      )}
-                      {games.filter(g => g.status !== 'Wishlist' && g.status !== 'Completed' && g.status !== 'Abandoned').length > 0 && (
-                        <button
-                          onClick={() => { setShowRandomPicker(true); setShowCommandPalette(false); }}
-                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-white/70 hover:text-white hover:bg-white/5 transition-all"
-                        >
-                          <Sparkles size={14} /> Random Pick
-                        </button>
-                      )}
-                      {backlogTriageCandidates.length > 0 && (
-                        <button
-                          onClick={() => { setShowBacklogTriage(true); setShowCommandPalette(false); }}
-                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-white/70 hover:text-white hover:bg-white/5 transition-all"
-                        >
-                          <Inbox size={14} className="text-amber-400" /> Backlog Triage
-                          <span className="ml-auto text-[10px] text-white/30">{backlogTriageCandidates.length}</span>
-                        </button>
-                      )}
-                      {games.filter(g => g.status !== 'Wishlist' && g.status !== 'Completed' && g.status !== 'Abandoned').length >= 4 && (
-                        <button
-                          onClick={() => { setShowBacklogBracket(true); setShowCommandPalette(false); }}
-                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-white/70 hover:text-white hover:bg-white/5 transition-all"
-                        >
-                          <Crown size={14} className="text-amber-400" /> Backlog Bracket
-                        </button>
-                      )}
-                      <button
-                        onClick={() => { setShowBulkWishlist(true); setShowCommandPalette(false); }}
-                        className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-white/70 hover:text-white hover:bg-white/5 transition-all"
-                      >
-                        <Heart size={14} /> Bulk Wishlist
-                      </button>
-                      {games.length === 0 && (
-                        <button
-                          onClick={() => { handleSeedData(); setShowCommandPalette(false); }}
-                          className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-white/70 hover:text-white hover:bg-white/5 transition-all"
-                        >
-                          <Sparkles size={14} /> Load Samples
-                        </button>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
+            </div>
+            <div className="flex w-full flex-wrap items-center justify-end gap-2 md:w-auto">
+              {/* Global Command Palette trigger */}
+              <button
+                onClick={() => setShowGlobalPalette(true)}
+                aria-label="Search games and actions" title="Search games & actions (⌘K)"
+                className="flex flex-1 items-center justify-center gap-2 px-2 py-2 bg-white/5 text-white/75 hover:text-white rounded-lg transition-all text-sm md:flex-none"
+              >
+                <Search size={16} />
+                <span>Actions</span>
+                <kbd className="hidden sm:inline-block text-[10px] text-white/30 border border-white/10 rounded px-1 py-0.5">⌘K</kbd>
+              </button>
+              <button
+                onClick={() => setCoach(prev=>({...prev,minimized:false}))}
+                className="flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-violet-400/20 bg-violet-400/10 px-3 py-2 text-sm font-medium text-violet-200 hover:bg-violet-400/20"
+              >
+                <Sparkles size={15} /> {coach?.minimized ? 'Resume chat' : 'Assistant'}
+              </button>
               <ErrorLogButton onClick={() => setShowErrorLog(true)} />
+              <button
+                aria-label="Add Game"
+                onClick={() => setIsFormOpen(true)}
+                className="flex items-center gap-2 px-3 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-500 transition-all text-sm font-medium"
+              >
+                <Plus size={16} />
+                <span className="hidden sm:inline">Add Game</span>
+              </button>
               {games.length > 0 && (
                 <AlertsCenter
                   alerts={alerts}
@@ -1082,28 +1127,337 @@ export default function GameAnalyticsPage() {
                   onToggleCategoryMute={toggleAlertCategoryMute}
                 />
               )}
-              <button
-                onClick={() => setShowWhatsNew(true)}
-                className="flex items-center gap-1.5 px-2.5 py-2 bg-white/5 text-white/60 hover:text-white/80 rounded-lg transition-all text-sm"
-                title="What's New"
-                aria-label="What's New"
-              >
-                <Sparkles size={14} />
-                <span className="hidden sm:inline text-[12px]">What&apos;s New</span>
-              </button>
-              <button
-                onClick={() => setIsFormOpen(true)}
-                className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-500 transition-all text-sm font-medium"
-              >
-                <Plus size={16} />
-                <span className="hidden sm:inline">Add Game</span>
-              </button>
             </div>
           </div>
 
-          {/* Tier 1: This Week Recap Strip — Collapsible */}
-          {games.length > 0 && weekRecap && (
+          <GamingNavigation view={tabMode} onSelect={setTabMode} hasNewDrop={psPlusNewDrop} />
+
+        </div>
+      </div>
+
+      {/* Error display */}
+      {error && (
+        <div className="px-6 py-3">
+          <div className="max-w-6xl mx-auto">
+            <div className="bg-red-500/10 border border-red-500/20 rounded-lg px-4 py-2 text-sm text-red-400">
+              {error.message}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="flex-1 px-3 py-4 sm:px-6">
+        <div className="max-w-6xl mx-auto">
+          {tabMode === 'games' && !shelves.active && !searchQuery && viewMode === 'all' && ratingFilter === 'all' && <div className="mb-3">{continuePlaying}</div>}
+          {tabMode === 'games' && <LibraryShelves shelves={shelves} onApply={() => {setViewMode('all'); setSearchQuery(''); setRatingFilter('all');}}/>}
+          {/* Today dashboard — daily-engagement widgets live here now instead of cluttering every tab */}
+          {tabMode === 'today' && (
             <div className="mb-4">
+              <TodayDashboard
+                continuePlaying={continuePlaying}
+                games={games}
+                userId={user?.uid ?? 'local-user'}
+                replayCandidate={topReplayCandidate}
+                wishlistNextAffordable={wishlistNextAffordable}
+                alerts={alerts}
+                onAlertAction={handleAlertAction}
+                tonight={<TonightCard {...tonightProps} onMinutesChange={setTonightMinutes} onChange={() => setShowPlayTonight(true)} />}
+                overview={overview && <TodayPlan
+                  key={JSON.stringify([overview.today, overview.tonight, overview.weeklyHours, overview.activity, overview.queue, overview.week, overview.nextRelease])}
+                  snapshot={overview} onSelect={setTabMode}
+                />}
+                onAddGame={() => setIsFormOpen(true)}
+                dueCapsules={timeCapsules.due}
+                onOpenTimeCapsule={() => setShowTimeCapsule(true)}
+                onOpenReplayRadar={() => setShowReplayRadar(true)}
+                onOpenQueue={() => setTabMode('up-next')}
+              />
+            </div>
+          )}
+
+          {/* New month's PS Plus games nudge */}
+          {(tabMode === 'today' || tabMode === 'discover') && <SubscriptionSyncBanner
+            userId={user?.uid ?? null}
+            recheckKey={tabMode}
+            onOpen={() => { setTabMode('discover'); setDiscoverFocusSignal(s => s + 1); }}
+          />}
+
+          <div className={tabMode === 'games' ? 'mb-6 space-y-4' : undefined}>
+            {/* View Mode Filter & Sort (only for games tab) */}
+            {tabMode === 'games' && (
+              <div className="flex flex-col gap-3">
+                {/* Search bar */}
+                {games.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="relative">
+                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={e => setSearchQuery(e.target.value)}
+                        placeholder="Search games, genres, platforms…"
+                        className="w-full pl-8 pr-8 py-2 bg-white/[0.03] border border-white/10 text-white text-sm rounded-lg placeholder:text-white/25 focus:outline-none focus:border-purple-500/40 focus:bg-white/[0.05] transition-all"
+                      />
+                      {searchQuery && (
+                        <button
+                          onClick={() => setSearchQuery('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/30 hover:text-white/60 transition-colors"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
+                    {searchQuery.trim() && (
+                      <p className="text-[11px] text-white/30 px-1">
+                        {filteredGames.length === 0
+                          ? 'No matches'
+                          : `${filteredGames.length} of ${gamesWithMetrics.filter(g => viewMode === 'owned' ? g.status !== 'Wishlist' : viewMode === 'wishlist' ? g.status === 'Wishlist' : viewMode === 'ps-plus' ? (g.acquiredFree && g.subscriptionSource === 'PS Plus') : true).length} game${filteredGames.length !== 1 ? 's' : ''}`
+                        }
+                      </p>
+                    )}
+                  </div>
+                )}
+              <div className="flex flex-col gap-2">
+                <div className="flex max-w-full items-center gap-1 overflow-x-auto whitespace-nowrap rounded-lg bg-white/[0.02] p-1">
+                  {([
+                    { id: 'all' as ViewMode, label: 'All' },
+                    { id: 'owned' as ViewMode, label: 'Owned' },
+                    { id: 'wishlist' as ViewMode, label: 'Wishlist' },
+                    { id: 'short' as ViewMode, label: '≤ 5h left' },
+                    { id: 'unplayed' as ViewMode, label: 'Unplayed' },
+                    { id: 'forgotten' as ViewMode, label: 'Away 30d+' },
+                    { id: 'paused' as ViewMode, label: 'Paused' },
+                    ...(games.some(g => g.acquiredFree && g.subscriptionSource === 'PS Plus') ? [{ id: 'ps-plus' as ViewMode, label: 'PS Plus' }] : []),
+                  ]).map(({ id, label }) => (
+                    <button
+                      key={id}
+                      onClick={() => setViewMode(id)}
+                      className={clsx(
+                        'px-3 py-1 rounded-md text-xs font-medium transition-all',
+                        viewMode === id
+                          ? 'bg-white/10 text-white'
+                          : 'text-white/40 hover:text-white/60'
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <details className="min-w-0">
+                  <summary className="cursor-pointer py-1 text-xs text-violet-200">View · Sort, ratings &amp; card style</summary>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs text-white/40">Sort by:</span>
+                  <select
+                    value={sortBy}
+                    onChange={e => setSortBy(e.target.value as typeof sortBy)}
+                    className="px-3 py-1 bg-white/[0.02] border border-white/10 text-white text-xs rounded-lg focus:outline-none focus:border-purple-500/50 cursor-pointer"
+                  >
+                    <option value="recentlyPlayed">Recently Played</option>
+                    <option value="dateAdded">Date Added</option>
+                    <option value="name">Name</option>
+                    <option value="price">Price (High to Low)</option>
+                    <option value="hours">Hours (High to Low)</option>
+                    <option value="rating">Rating (High to Low)</option>
+                    <option value="costPerHour">Value (Best First)</option>
+                  </select>
+                  <select aria-label="Filter by rating" value={ratingFilter}
+                    onChange={e => setRatingFilter(e.target.value as RatingFilter)}
+                    className="rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 text-xs text-white">
+                    <option value="all">All ratings</option>
+                    <option value="rated">Rated</option>
+                    <option value="unrated">Unrated</option>
+                    <option value="review">Needs rating review</option>
+                  </select>
+                  {ratingFilter === 'review' && filteredGames.length > 0 ? (
+                    <button className="text-xs text-amber-300" onClick={() => setRatingSession({ mode: 'review', games: filteredGames })}>
+                      Review {filteredGames.length} selected
+                    </button>
+                  ) : ratings.pending.length > 0 && (
+                    <button className="text-xs text-amber-300" onClick={() => setRatingSession({ mode: 'pending', games: ratings.pending })}>
+                      Rate games ({ratings.pending.length})
+                    </button>
+                  )}
+                  <CardStylePicker {...cardStyle} />
+                  {/* Card view toggle */}
+                  <button
+                    onClick={toggleCardViewMode}
+                    className="px-2 py-1 bg-white/[0.02] border border-white/10 text-white/40 text-[10px] rounded-lg"
+                    title={cardViewMode === 'poster' ? 'Switch to compact' : 'Switch to poster'}
+                  >
+                    {cardViewMode === 'poster' ? 'Compact' : 'Poster'}
+                  </button>
+                  {/* Group toggle */}
+                  <button
+                    onClick={toggleGroupBySection}
+                    className={clsx(
+                      'px-2 py-1 border text-[10px] rounded-lg',
+                      groupBySection ? 'bg-purple-500/10 border-purple-500/20 text-purple-400' : 'bg-white/[0.02] border-white/10 text-white/40'
+                    )}
+                  >
+                    Sections
+                  </button>
+                  {/* ELO tier config */}
+                  <div className="relative">
+                    <button
+                      onClick={() => setShowTierConfig(!showTierConfig)}
+                      className={clsx(
+                        'px-2 py-1 border text-[10px] rounded-lg',
+                        showTierConfig ? 'bg-yellow-500/10 border-yellow-500/20 text-yellow-400' : 'bg-white/[0.02] border-white/10 text-white/40'
+                      )}
+                      title="ELO tier slot config"
+                    >
+                      ⚙ Tiers
+                    </button>
+                    {showTierConfig && (
+                      <div className="fixed inset-0 z-40" onClick={() => setShowTierConfig(false)} />
+                    )}
+                    {showTierConfig && (
+                      <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1 z-50 bg-[#13131a] border border-white/10 rounded-lg p-3 shadow-xl w-48">
+                        <p className="text-[10px] text-white/40 font-bold uppercase tracking-wider mb-2">Games per tier</p>
+                        {TIER_ORDER.map(tier => {
+                          const c = TIER_BADGE[tier];
+                          return (
+                            <div key={tier} className="flex items-center gap-2 mb-1.5">
+                              <span className="text-xs font-bold w-5 text-center" style={{ color: c.color }}>{tier}</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={99}
+                                value={eloTierConfig[tier]}
+                                onChange={e => updateEloTierConfig(tier, parseInt(e.target.value) || 0)}
+                                className="w-12 px-1.5 py-1 bg-white/5 border border-white/10 rounded text-white text-xs text-center focus:outline-none focus:border-white/30"
+                              />
+                              <span className="text-[9px] text-white/20">{eloTierConfig[tier] === 1 ? 'slot' : 'slots'}</span>
+                            </div>
+                          );
+                        })}
+                        <button
+                          onClick={() => {
+                            setEloTierConfig(DEFAULT_ELO_TIER_CONFIG);
+                            saveEloTierConfig(user?.uid || 'local-user', DEFAULT_ELO_TIER_CONFIG);
+                          }}
+                          className="mt-2 text-[9px] text-white/30 hover:text-white/50 transition-colors"
+                        >
+                          Reset to defaults
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                </details>
+              </div>
+            </div>
+            )}
+          </div>
+
+          {/* Tab Content */}
+          {tabMode === 'games' && (
+            <>
+              {cardStyle.enhanced && filteredGames.length > 0 && <CardLenses {...cardStyle} sort={sortBy} />}
+              {games.length === 0 ? (
+                <div className="text-center py-16">
+                  <Gamepad2 size={48} className="mx-auto mb-4 text-white/10" />
+                  <p className="text-white/30 text-sm">No games in your library</p>
+                  <p className="text-white/20 text-xs mt-1">Add a game or load sample data to get started</p>
+                </div>
+              ) : filteredGames.length === 0 ? (
+                <div className="text-center py-16">
+                  {searchQuery.trim() ? (
+                    <>
+                      <Search size={32} className="mx-auto mb-3 text-white/10" />
+                      <p className="text-white/30 text-sm">No games match &ldquo;{searchQuery}&rdquo;</p>
+                      <button onClick={() => setSearchQuery('')} className="mt-2 text-xs text-purple-400/70 hover:text-purple-400 transition-colors">
+                        Clear search
+                      </button>
+                    </>
+                  ) : (
+                    <p className="text-white/30 text-sm">No games in this category</p>
+                  )}
+                </div>
+              ) : (
+                <GameCardList
+                  games={filteredGames}
+                  allGames={games}
+                  cardViewMode={cardViewMode}
+                  enhanced={cardStyle.enhanced ? {
+                    standings: cardStandings, lens: cardStyle.lens, today, timeline: playTimeline, weeklyHours: settings.weeklyHours,
+                    entries: purchaseQueue.watchEntries, subscriptions: subscriptionGames,
+                    onPlan: planPurchase, onAsk: game => setCoach({ gameId: game.id }),
+                    onTimer: handleStartTimer, onCompare: setCompareGame,
+                    timer: liveSession.activeSession ? {
+                      id: liveSession.activeSession.gameId, paused: liveSession.isPaused,
+                      minutes: Math.floor(liveSession.elapsedMs / 60000),
+                    } : undefined,
+                  } : undefined}
+                  groupBySection={groupBySection}
+                  onCardClick={(game) => setDetailGame(game)}
+                  onLogTime={(game, date) => handleOpenPlayLog(game, date)}
+                  onComplete={handleComplete}
+                  onQuickLog={(game, hours, date) => handleQuickLog(game, hours, date ? { date } : undefined)}
+                  onToggleQueue={async (game) => {
+                    try {
+                      if (isInQueue(game.id)) {
+                        await removeFromQueue(game.id);
+                        showToast('Removed from queue', 'success');
+                      } else {
+                        await addToQueue(game.id);
+                        showToast('Added to queue', 'success');
+                      }
+                    } catch (err) {
+                      showToast('Failed to update queue', 'error');
+                    }
+                  }}
+                  onToggleSpecial={async (game) => {
+                    try {
+                      await updateGame(game.id, { isSpecial: !game.isSpecial });
+                      showToast(game.isSpecial ? 'Removed special tag' : 'Marked as special', 'success');
+                    } catch (err) {
+                      showToast('Failed to update', 'error');
+                    }
+                  }}
+                  onDelete={(game) => handleDelete(game.id, game.name)}
+                  onStartGame={async (game) => {
+                    const today = new Date().toISOString().split('T')[0];
+                    await updateGame(game.id, { status: 'In Progress', startDate: game.startDate || today });
+                    showUndo({
+                      message: `"${game.name}" set to In Progress`,
+                      onUndo: async () => { await updateGame(game.id, { status: game.status }); },
+                    });
+                  }}
+                  isInQueue={isInQueue}
+                  sortBy={sortBy}
+                  gameColors={gameColors}
+                  gameQuips={gameQuips}
+                  eloByGameId={eloByGameId}
+                  tierAssignments={allTimeTiers}
+                  eloTierRanks={eloTierRanks}
+                />
+              )}
+            </>
+          )}
+
+          {tabMode === 'games' && (
+            <RatingReminder userId={user?.uid ?? 'local-user'} summary={ratings}
+              onOpen={games => setRatingSession({ mode: 'pending', games })} />
+          )}
+
+          {/* Gentle nudge to review finished games — leads into the review chat */}
+          {tabMode === 'games' && games.length > 0 && (
+            <ReviewNudgeBanner
+              games={games}
+              onReview={(game) => {
+                const gwm = gamesWithMetrics.find(g => g.id === game.id);
+                if (gwm) {
+                  setReviewChatGame(gwm);
+                  setTabMode('games');
+                }
+              }}
+            />
+          )}
+
+          {tabMode === 'games' && games.length > 0 && weekRecap && (
+            <div className="mt-4">
               <button
                 onClick={() => {
                   const next = !recapCollapsed;
@@ -1167,7 +1521,7 @@ export default function GameAnalyticsPage() {
                         <div className="text-sm font-medium text-white/80" style={{ color: weekRecap.pulse.color }}>
                           {weekRecap.pulse.level}
                         </div>
-                        <div className="text-[10px] text-white/30">{weekRecap.pulse.daysActive}d active this week</div>
+                        <div className="text-[10px] text-white/30">{weekRecap.pulse.daysActive}d active in 7 days</div>
                       </div>
                     </div>
 
@@ -1242,8 +1596,8 @@ export default function GameAnalyticsPage() {
             </div>
           )}
 
-          {/* Tier 2: Redesigned Stats Grid — Collapsible */}
-          <div>
+          {tabMode === 'games' && games.length > 0 && (
+          <div className="mt-2">
             <button
               onClick={() => {
                 const next = !statsCollapsed;
@@ -1406,402 +1760,9 @@ export default function GameAnalyticsPage() {
               </>
             )}
           </div>
-        </div>
-      </div>
-
-      {/* Error display */}
-      {error && (
-        <div className="px-6 py-3">
-          <div className="max-w-6xl mx-auto">
-            <div className="bg-red-500/10 border border-red-500/20 rounded-lg px-4 py-2 text-sm text-red-400">
-              {error.message}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Main Content */}
-      <div className="flex-1 px-6 py-6">
-        <div className="max-w-6xl mx-auto">
-          {(tabMode === 'games' || tabMode === 'today') && (
-            <RatingReminder userId={user?.uid ?? 'local-user'} summary={ratings}
-              onOpen={games => setRatingSession({ mode: 'pending', games })} />
           )}
-
-          {/* Today dashboard — daily-engagement widgets live here now instead of cluttering every tab */}
-          {tabMode === 'today' && (
-            <div className="mb-4">
-              <TodayDashboard
-                games={games}
-                userId={user?.uid ?? 'local-user'}
-                replayCandidate={topReplayCandidate}
-                wishlistNextAffordable={wishlistNextAffordable}
-                alerts={alerts}
-                onAlertAction={handleAlertAction}
-                onPlayTonight={() => setShowPlayTonight(true)}
-                dueCapsules={timeCapsules.due}
-                onOpenTimeCapsule={() => setShowTimeCapsule(true)}
-                onOpenReplayRadar={() => setShowReplayRadar(true)}
-                onOpenQueue={() => setTabMode('up-next')}
-              />
-            </div>
-          )}
-
-          {/* New month's PS Plus games nudge */}
-          <SubscriptionSyncBanner
-            userId={user?.uid ?? null}
-            recheckKey={tabMode}
-            onOpen={() => { setTabMode('discover'); setDiscoverFocusSignal(s => s + 1); }}
-          />
-
-          {/* Gentle nudge to review finished games — leads into the review chat */}
-          {games.length > 0 && (
-            <ReviewNudgeBanner
-              games={games}
-              onReview={(game) => {
-                const gwm = gamesWithMetrics.find(g => g.id === game.id);
-                if (gwm) {
-                  setReviewChatGame(gwm);
-                  setTabMode('games');
-                }
-              }}
-            />
-          )}
-
-          {/* Tab Navigation */}
-          <div className="space-y-4 mb-6">
-            {/* Tabs - Two icon-only rows */}
-            <div className="space-y-1.5">
-              {/* Row 1: Games, Timeline, Stats, AI Coach */}
-              <div className="flex items-center gap-1.5">
-                {([
-                  { id: 'today',    icon: <Home size={16} />,          title: 'Today' },
-                  { id: 'games',    icon: <List size={16} />,          title: 'Games' },
-                  { id: 'timeline', icon: <Calendar size={16} />,      title: 'Timeline' },
-                  { id: 'stats',    icon: <BarChart3 size={16} />,     title: 'Stats' },
-                  { id: 'ai-coach', icon: <MessageCircle size={16} />, title: 'AI Coach' },
-                ] as const).map((tab) => (
-                  <button
-                    key={tab.id}
-                    onClick={() => setTabMode(tab.id)}
-                    title={tab.title}
-                    className={clsx(
-                      'flex-1 flex items-center justify-center py-2.5 rounded-lg transition-all',
-                      tabMode === tab.id
-                        ? 'bg-white/10 text-white'
-                        : 'bg-white/[0.02] text-white/40 hover:text-white/60'
-                    )}
-                  >
-                    {tab.icon}
-                  </button>
-                ))}
-              </div>
-
-              {/* Row 2: Up Next, Discover, Leaderboard, Buy Queue + utilities */}
-              <div className="flex items-center gap-1.5">
-                {([
-                  { id: 'up-next',     icon: <ListOrdered size={16} />, title: 'Up Next' },
-                  { id: 'discover',    icon: <Compass size={16} />,     title: 'Discover' },
-                  { id: 'release-radar', icon: <Radar size={16} />,    title: 'Release Radar' },
-                  { id: 'leaderboard', icon: <Trophy size={16} />,      title: 'Ranks' },
-                  { id: 'buy-queue',   icon: <ShoppingCart size={16} />, title: 'Buy Queue' },
-                ] as const).map((tab) => (
-                  <button
-                    key={tab.id}
-                    onClick={() => setTabMode(tab.id)}
-                    title={tab.title}
-                    className={clsx(
-                      'relative flex-1 flex items-center justify-center py-2.5 rounded-lg transition-all',
-                      tabMode === tab.id
-                        ? 'bg-white/10 text-white'
-                        : 'bg-white/[0.02] text-white/40 hover:text-white/60'
-                    )}
-                  >
-                    {tab.icon}
-                    {tab.id === 'discover' && psPlusNewDrop && (
-                      <span className="absolute top-1.5 right-1/2 translate-x-3 w-1.5 h-1.5 rounded-full bg-indigo-400" />
-                    )}
-                  </button>
-                ))}
-                {/* Unified "More" menu — share, recaps, and export in one place */}
-                <div className="relative flex-1">
-                  <button onClick={() => setShowMoreMenu(v => !v)} title="More"
-                    className={clsx('w-full flex items-center justify-center py-2.5 rounded-lg transition-all',
-                      showMoreMenu ? 'bg-white/10 text-white' : 'bg-white/[0.02] text-white/40 hover:text-white/60')}>
-                    <MoreVertical size={16} />
-                  </button>
-                  {showMoreMenu && (
-                    <>
-                      <div className="fixed inset-0 z-40" onClick={() => setShowMoreMenu(false)} />
-                      <div className="absolute right-0 top-full mt-1 z-50 w-52 rounded-xl border border-white/10 bg-[#15151c] shadow-xl py-1.5">
-                        {[
-                          { icon: <CreditCard size={15} className="text-cyan-400" />, label: 'Gamer Card', onClick: () => setShowGamerCard(true) },
-                          { icon: <Swords size={15} className="text-pink-400" />, label: 'Me vs Me', onClick: () => setShowMeVsMe(true) },
-                          { icon: <Users size={15} className="text-emerald-400" />, label: 'Rival Check', onClick: () => setShowVersusModal(true) },
-                          { icon: <Users2 size={15} className="text-orange-400" />, label: 'Game Night', onClick: () => setShowCoOpMatch(true) },
-                          { icon: <Crown size={15} className="text-amber-300" />, label: 'Game Rewind', onClick: () => setRewind(true) },
-                          { icon: <Gift size={15} className="text-purple-400" />, label: 'Yearly Wrapped', onClick: () => setWrappedYear(new Date().getFullYear()) },
-                          { icon: <Star size={15} className="text-amber-400" />, label: 'Awards Hub', onClick: () => setShowAwardsHub(true) },
-                          { icon: <Download size={15} className="text-white/50" />, label: 'Export data', onClick: () => setShowExport(true) },
-                          { icon: <Upload size={15} className="text-white/50" />, label: 'Import games', onClick: () => setShowImport(true) },
-                          { icon: <RefreshCw size={15} className="text-[#66c0f4]" />, label: 'Sync Steam Library', onClick: () => setShowSteamSync(true) },
-                          { icon: <Trophy size={15} className="text-amber-400" />, label: 'Achievement Hunter', onClick: () => setShowAchievementHunter(true) },
-                          { icon: <History size={15} className="text-emerald-400" />, label: 'Time Machine', onClick: () => setShowTimeMachine(true) },
-                          { icon: <Sparkles size={15} className="text-violet-400" />, label: 'Time Capsule', onClick: () => setShowTimeCapsule(true) },
-                          { icon: <PiggyBank size={15} className="text-emerald-400" />, label: 'Wishlist Planner', onClick: () => setShowWishlistPlanner(true) },
-                          { icon: <Radar size={15} className="text-emerald-400" />, label: 'Replay Radar', onClick: () => setShowReplayRadar(true) },
-                          { icon: <CalendarPlus size={15} className="text-indigo-400" />, label: 'Calendar Sync', onClick: () => setShowCalendarSync(true) },
-                          { icon: <CalendarClock size={15} className="text-cyan-400" />, label: 'Timeline Estimator', onClick: () => setTabMode('estimator') },
-                        ].map(item => (
-                          <button key={item.label}
-                            onClick={() => { item.onClick(); setShowMoreMenu(false); }}
-                            className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-white/70 hover:bg-white/5 transition-colors">
-                            {item.icon}{item.label}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* View Mode Filter & Sort (only for games tab) */}
-            {tabMode === 'games' && (
-              <div className="flex flex-col gap-3">
-                {/* Search bar */}
-                {games.length > 0 && (
-                  <div className="space-y-1">
-                    <div className="relative">
-                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30 pointer-events-none" />
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={e => setSearchQuery(e.target.value)}
-                        placeholder="Search games, genres, platforms…"
-                        className="w-full pl-8 pr-8 py-2 bg-white/[0.03] border border-white/10 text-white text-sm rounded-lg placeholder:text-white/25 focus:outline-none focus:border-purple-500/40 focus:bg-white/[0.05] transition-all"
-                      />
-                      {searchQuery && (
-                        <button
-                          onClick={() => setSearchQuery('')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/30 hover:text-white/60 transition-colors"
-                        >
-                          <X size={14} />
-                        </button>
-                      )}
-                    </div>
-                    {searchQuery.trim() && (
-                      <p className="text-[11px] text-white/30 px-1">
-                        {filteredGames.length === 0
-                          ? 'No matches'
-                          : `${filteredGames.length} of ${gamesWithMetrics.filter(g => viewMode === 'owned' ? g.status !== 'Wishlist' : viewMode === 'wishlist' ? g.status === 'Wishlist' : viewMode === 'ps-plus' ? (g.acquiredFree && g.subscriptionSource === 'PS Plus') : true).length} game${filteredGames.length !== 1 ? 's' : ''}`
-                        }
-                      </p>
-                    )}
-                  </div>
-                )}
-              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-                <div className="flex items-center gap-1 bg-white/[0.02] rounded-lg p-1">
-                  {([
-                    { id: 'all' as ViewMode, label: 'All' },
-                    { id: 'owned' as ViewMode, label: 'Owned' },
-                    { id: 'wishlist' as ViewMode, label: 'Wishlist' },
-                    ...(games.some(g => g.acquiredFree && g.subscriptionSource === 'PS Plus') ? [{ id: 'ps-plus' as ViewMode, label: 'PS Plus' }] : []),
-                  ]).map(({ id, label }) => (
-                    <button
-                      key={id}
-                      onClick={() => setViewMode(id)}
-                      className={clsx(
-                        'px-3 py-1 rounded-md text-xs font-medium transition-all',
-                        viewMode === id
-                          ? 'bg-white/10 text-white'
-                          : 'text-white/40 hover:text-white/60'
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs text-white/40">Sort by:</span>
-                  <select
-                    value={sortBy}
-                    onChange={e => setSortBy(e.target.value as typeof sortBy)}
-                    className="px-3 py-1 bg-white/[0.02] border border-white/10 text-white text-xs rounded-lg focus:outline-none focus:border-purple-500/50 cursor-pointer"
-                  >
-                    <option value="recentlyPlayed">Recently Played</option>
-                    <option value="dateAdded">Date Added</option>
-                    <option value="name">Name</option>
-                    <option value="price">Price (High to Low)</option>
-                    <option value="hours">Hours (High to Low)</option>
-                    <option value="rating">Rating (High to Low)</option>
-                    <option value="costPerHour">Value (Best First)</option>
-                  </select>
-                  <select aria-label="Filter by rating" value={ratingFilter}
-                    onChange={e => setRatingFilter(e.target.value as RatingFilter)}
-                    className="rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 text-xs text-white">
-                    <option value="all">All ratings</option>
-                    <option value="rated">Rated</option>
-                    <option value="unrated">Unrated</option>
-                    <option value="review">Needs rating review</option>
-                  </select>
-                  {ratingFilter === 'review' && filteredGames.length > 0 ? (
-                    <button className="text-xs text-amber-300" onClick={() => setRatingSession({ mode: 'review', games: filteredGames })}>
-                      Review {filteredGames.length} selected
-                    </button>
-                  ) : ratings.pending.length > 0 && (
-                    <button className="text-xs text-amber-300" onClick={() => setRatingSession({ mode: 'pending', games: ratings.pending })}>
-                      Rate games ({ratings.pending.length})
-                    </button>
-                  )}
-                  {/* Card view toggle */}
-                  <button
-                    onClick={toggleCardViewMode}
-                    className="px-2 py-1 bg-white/[0.02] border border-white/10 text-white/40 text-[10px] rounded-lg"
-                    title={cardViewMode === 'poster' ? 'Switch to compact' : 'Switch to poster'}
-                  >
-                    {cardViewMode === 'poster' ? 'Compact' : 'Poster'}
-                  </button>
-                  {/* Group toggle */}
-                  <button
-                    onClick={toggleGroupBySection}
-                    className={clsx(
-                      'px-2 py-1 border text-[10px] rounded-lg',
-                      groupBySection ? 'bg-purple-500/10 border-purple-500/20 text-purple-400' : 'bg-white/[0.02] border-white/10 text-white/40'
-                    )}
-                  >
-                    Sections
-                  </button>
-                  {/* ELO tier config */}
-                  <div className="relative">
-                    <button
-                      onClick={() => setShowTierConfig(!showTierConfig)}
-                      className={clsx(
-                        'px-2 py-1 border text-[10px] rounded-lg',
-                        showTierConfig ? 'bg-yellow-500/10 border-yellow-500/20 text-yellow-400' : 'bg-white/[0.02] border-white/10 text-white/40'
-                      )}
-                      title="ELO tier slot config"
-                    >
-                      ⚙ Tiers
-                    </button>
-                    {showTierConfig && (
-                      <div className="fixed inset-0 z-40" onClick={() => setShowTierConfig(false)} />
-                    )}
-                    {showTierConfig && (
-                      <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1 z-50 bg-[#13131a] border border-white/10 rounded-lg p-3 shadow-xl w-48">
-                        <p className="text-[10px] text-white/40 font-bold uppercase tracking-wider mb-2">Games per tier</p>
-                        {TIER_ORDER.map(tier => {
-                          const c = TIER_BADGE[tier];
-                          return (
-                            <div key={tier} className="flex items-center gap-2 mb-1.5">
-                              <span className="text-xs font-bold w-5 text-center" style={{ color: c.color }}>{tier}</span>
-                              <input
-                                type="number"
-                                min={0}
-                                max={99}
-                                value={eloTierConfig[tier]}
-                                onChange={e => updateEloTierConfig(tier, parseInt(e.target.value) || 0)}
-                                className="w-12 px-1.5 py-1 bg-white/5 border border-white/10 rounded text-white text-xs text-center focus:outline-none focus:border-white/30"
-                              />
-                              <span className="text-[9px] text-white/20">{eloTierConfig[tier] === 1 ? 'slot' : 'slots'}</span>
-                            </div>
-                          );
-                        })}
-                        <button
-                          onClick={() => {
-                            setEloTierConfig(DEFAULT_ELO_TIER_CONFIG);
-                            saveEloTierConfig(user?.uid || 'local-user', DEFAULT_ELO_TIER_CONFIG);
-                          }}
-                          className="mt-2 text-[9px] text-white/30 hover:text-white/50 transition-colors"
-                        >
-                          Reset to defaults
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-            )}
-          </div>
-
-          {/* Tab Content */}
-          {tabMode === 'games' && (
-            <>
-              {games.length === 0 ? (
-                <div className="text-center py-16">
-                  <Gamepad2 size={48} className="mx-auto mb-4 text-white/10" />
-                  <p className="text-white/30 text-sm">No games in your library</p>
-                  <p className="text-white/20 text-xs mt-1">Add a game or load sample data to get started</p>
-                </div>
-              ) : filteredGames.length === 0 ? (
-                <div className="text-center py-16">
-                  {searchQuery.trim() ? (
-                    <>
-                      <Search size={32} className="mx-auto mb-3 text-white/10" />
-                      <p className="text-white/30 text-sm">No games match &ldquo;{searchQuery}&rdquo;</p>
-                      <button onClick={() => setSearchQuery('')} className="mt-2 text-xs text-purple-400/70 hover:text-purple-400 transition-colors">
-                        Clear search
-                      </button>
-                    </>
-                  ) : (
-                    <p className="text-white/30 text-sm">No games in this category</p>
-                  )}
-                </div>
-              ) : (
-                <GameCardList
-                  games={filteredGames}
-                  allGames={games}
-                  cardViewMode={cardViewMode}
-                  groupBySection={groupBySection}
-                  onCardClick={(game) => setDetailGame(game)}
-                  onLogTime={(game, date) => handleOpenPlayLog(game, date)}
-                  onComplete={handleComplete}
-                  onQuickLog={(game, hours, date) => handleQuickLog(game, hours, date ? { date } : undefined)}
-                  onToggleQueue={async (game) => {
-                    try {
-                      if (isInQueue(game.id)) {
-                        await removeFromQueue(game.id);
-                        showToast('Removed from queue', 'success');
-                      } else {
-                        await addToQueue(game.id);
-                        showToast('Added to queue', 'success');
-                      }
-                    } catch (err) {
-                      showToast('Failed to update queue', 'error');
-                    }
-                  }}
-                  onToggleSpecial={async (game) => {
-                    try {
-                      await updateGame(game.id, { isSpecial: !game.isSpecial });
-                      showToast(game.isSpecial ? 'Removed special tag' : 'Marked as special', 'success');
-                    } catch (err) {
-                      showToast('Failed to update', 'error');
-                    }
-                  }}
-                  onDelete={(game) => handleDelete(game.id, game.name)}
-                  onStartGame={async (game) => {
-                    const today = new Date().toISOString().split('T')[0];
-                    await updateGame(game.id, { status: 'In Progress', startDate: game.startDate || today });
-                    showUndo({
-                      message: `"${game.name}" set to In Progress`,
-                      onUndo: async () => { await updateGame(game.id, { status: game.status }); },
-                    });
-                  }}
-                  isInQueue={isInQueue}
-                  sortBy={sortBy}
-                  gameColors={gameColors}
-                  gameQuips={gameQuips}
-                  eloByGameId={eloByGameId}
-                  tierAssignments={allTimeTiers}
-                  eloTierRanks={eloTierRanks}
-                />
-              )}
-            </>
-          )}
-
           {tabMode === 'timeline' && (
-            <TimelineView
+            <TimelineView userId={user?.uid ?? 'local-user'} onOpenGame={setDetailGameId}
               games={games}
               gamesWithMetrics={gamesWithMetrics}
               updateGame={updateGame}
@@ -1827,7 +1788,7 @@ export default function GameAnalyticsPage() {
           )}
 
           {tabMode === 'stats' && games.length > 0 && (
-            <StatsView
+            <StatsView onOpenGame={setDetailGameId}
               games={gamesWithMetrics}
               summary={summary}
               budgets={budgets}
@@ -1855,18 +1816,28 @@ export default function GameAnalyticsPage() {
             </div>
           )}
 
-          {tabMode === 'ai-coach' && (
+          {coach && (
             <AIChatTab
-              weekData={weekData}
-              monthGames={monthGames}
+              key={coach.gameId ?? 'general'}
+              minimized={!!coach.minimized}
+              onMinimize={() => setCoach({...coach,minimized:true})}
+              planning={coachPlanning}
               allGames={games}
               executors={aiExecutors}
-              onBack={() => setTabMode('games')}
+              tools={{userId:user?.uid ?? null, setOrder:setQueueOrder, months, setMonth,
+                setPace:weeklyHours=>changeSettings({...settings,weeklyHours}),
+                updatePurchase:purchaseQueue.updateEntry, available:!purchaseQueue.loading && !purchaseQueue.loadFailed}}
+              onBack={() => setCoach(null)}
             />
           )}
 
           {tabMode === 'up-next' && (
             <UpNextTab
+              weeklyPlan={weeklyPlan}
+              onPlayDate={async (id, playNotBefore) => { await updateGame(id, { playNotBefore }); }}
+              onPaceChange={weeklyHours => changeSettings({ ...settings, weeklyHours })}
+              onOpenCalendar={() => setShowCalendarSync(true)}
+              onOpenGame={gameId => setDetailGame(gamesWithMetrics.find(g => g.id === gameId) ?? null)}
               userId={user?.uid ?? null}
               queuedGames={queuedGames.map(game => {
                 const gameWithMetrics = gamesWithMetrics.find(g => g.id === game.id);
@@ -1925,6 +1896,7 @@ export default function GameAnalyticsPage() {
 
           {tabMode === 'discover' && (
             <DiscoverTab
+              purchaseQueue={purchaseQueue}
               games={games}
               userId={user?.uid ?? null}
               onAddGame={addGame}
@@ -1936,6 +1908,8 @@ export default function GameAnalyticsPage() {
 
           {tabMode === 'release-radar' && (
             <ReleaseRadarTab
+              onPlanPurchase={planPurchase}
+              inBuyQueue={inBuyQueue}
               games={games}
               userId={user?.uid ?? null}
               onAddGame={addGame}
@@ -1950,60 +1924,42 @@ export default function GameAnalyticsPage() {
           )}
 
           {tabMode === 'buy-queue' && (
-            <BuyQueueTab
-              userId={user?.uid ?? null}
+            <>
+            {Object.keys(months).length > 0 && <div className="mb-4 flex flex-wrap gap-2 rounded-xl border border-violet-300/15 bg-violet-400/5 p-3 text-xs">
+              <span className="py-2 text-white/70">Monthly limits</span>
+              {Object.entries(months).sort().map(([month,limit])=>{
+                const spent = getSpendingByMonth(games.filter(g=>!g.acquiredFree))[month] ?? 0;
+                return <button key={month} onClick={()=>setCoach({})} className="rounded-lg bg-white/5 px-3 py-2 text-violet-200">{month} · ${spent.toFixed(2)} / ${limit}</button>;
+              })}
+            </div>}
+            <BuyQueueTab userId={user?.uid ?? null}
+              subscriptionGames={subscriptionGames} plannedPlayDates={plannedPlayDates}
+              purchaseQueue={purchaseQueue}
               wishlistGames={games.filter(g => g.status === 'Wishlist')}
               allGames={games}
               budgets={budgets}
               yearSpent={currentYearSpent}
               onGoToBudget={() => setTabMode('stats')}
-              onAddGameToLibrary={async (data) => {
-                try {
-                  const existingWishlistGame = games.find(
-                    g => g.status === 'Wishlist' && g.name.toLowerCase() === data.name.toLowerCase()
-                  );
-                  if (existingWishlistGame) {
-                    await updateGame(existingWishlistGame.id, {
-                      status: (data.status || 'Not Started') as GameStatus,
-                      price: data.price,
-                      datePurchased: data.datePurchased,
-                      ...(data.platform && { platform: data.platform }),
-                      ...(data.genre && { genre: data.genre }),
-                      ...(data.thumbnail && { thumbnail: data.thumbnail }),
-                    });
-                    showToast(`${data.name} moved from wishlist to library`, 'success');
-                    return existingWishlistGame.id;
-                  } else {
-                    const newGame = await addGame({
-                      name: data.name,
-                      price: data.price,
-                      hours: 0,
-                      rating: 0,
-                      status: (data.status || 'Not Started') as GameStatus,
-                      platform: data.platform,
-                      genre: data.genre,
-                      thumbnail: data.thumbnail,
-                      datePurchased: data.datePurchased,
-                      playLogs: [],
-                    });
-                    showToast(`${data.name} added to library`, 'success');
-                    return newGame?.id;
-                  }
-                } catch {
-                  // Silent fail — the game still got marked as purchased in the queue
-                  return undefined;
-                }
-              }}
+              onAddGame={addGame}
+              onUpdateGame={updateGame}
               onAddToPlayQueue={async (gameId) => {
                 await addToQueue(gameId);
                 showToast('Added to Up Next', 'success');
               }}
             />
+            </>
           )}
 
           {tabMode === 'estimator' && (
             <TimelineEstimatorTab
-              userId={user?.uid ?? null}
+              userId={user?.uid ?? null} watchEntries={forecastEntries} remainingMonth={remainingMonth}
+              limits={{...Object.fromEntries(budgets.map(b=>[b.year,b.yearlyBudget])),...months}}
+              plusCount={purchaseQueue.watchEntries.length-forecastEntries.length}
+              onGoToBuyQueue={() => setTabMode('buy-queue')}
+              todayKey={today}
+              settings={settings}
+              onSettingsChange={changeSettings}
+              onApplyOrder={setQueueOrder}
               queuedGames={queuedGames}
               allGames={games}
               upcomingEntries={upcomingEntries}
@@ -2059,13 +2015,9 @@ export default function GameAnalyticsPage() {
       {/* Play Tonight Modal */}
       {showPlayTonight && (
         <PlayTonightModal
-          games={games}
-          gamesWithMetrics={gamesWithMetrics}
+          {...tonightProps}
+          onMinutesChange={setTonightMinutes}
           onClose={() => setShowPlayTonight(false)}
-          onOpenGame={(game) => {
-            setShowPlayTonight(false);
-            setDetailGame(game);
-          }}
         />
       )}
 
@@ -2246,7 +2198,9 @@ export default function GameAnalyticsPage() {
       {/* Calendar Sync — export Up Next play windows, Buy Queue releases, and goal deadlines to a calendar */}
       {showCalendarSync && (
         <CalendarSyncModal
-          userId={user?.uid ?? ''}
+          plan={weeklyPlan.plan}
+          today={today}
+          pace={settings.weeklyHours}
           queuedGames={queuedGames}
           allGames={games}
           goals={goals}
@@ -2310,10 +2264,30 @@ export default function GameAnalyticsPage() {
         />
       )}
 
+      {purchaseDraft && (
+        <AddToBuyQueueModal
+          initialWishlist={purchaseDraft}
+          existingEntries={purchaseQueueEntries}
+          allGames={games}
+          nextPriority={purchaseQueue.activeEntries.length + 1}
+          onClose={() => setPurchaseDraft(null)}
+          onAdd={async data => {
+            await addPurchaseEntry(data);
+            setTabMode('buy-queue');
+            showToast(`Added ${data.gameName} to Buy Queue`, 'success');
+          }}
+        />
+      )}
+
       {/* Game Detail Bottom Sheet */}
       {detailGame && (
         <GameBottomSheet
           game={detailGame}
+          forecast={gameForecast(detailGame, playTimeline, settings.weeklyHours, parseLocalDate(today), games)}
+          onFinish={() => { void handleComplete(detailGame); setDetailGame(null); }}
+          onAskCoach={() => setCoach({ gameId: detailGame.id })}
+          onPlanPurchase={() => planPurchase(detailGame)}
+          inBuyQueue={inBuyQueue(detailGame)}
           allGames={games}
           onClose={() => setDetailGame(null)}
           onEdit={() => {
@@ -2495,6 +2469,7 @@ function useStatPopover() {
 // ============================================================
 
 interface GameCardListProps {
+  enhanced?: CardSettings;
   games: GameWithMetrics[];
   allGames: Game[];
   cardViewMode: CardViewMode;
@@ -2517,6 +2492,7 @@ interface GameCardListProps {
 }
 
 function GameCardList({
+  enhanced,
   games,
   allGames,
   cardViewMode,
@@ -2584,16 +2560,28 @@ function GameCardList({
     const eloRanking = eloByGameId.get(game.id);
     const gameTier = tierAssignments[game.id] as GameTier | undefined;
     const eloTierRank = eloTierRanks.get(game.id);
-    if (cardViewMode === 'poster') {
-      return (
-        <div key={game.id} className={animClass}>
-          <PosterCard game={game} allGames={allGames} idx={idx} onClick={() => onCardClick(game)} onQuickLog={(h, d) => onQuickLog(game, h, d)} onStartGame={() => onStartGame(game)} isInQueue={isInQueue(game.id)} sortBy={sortBy} tintColor={gameColors.get(game.id)} aiQuip={gameQuips[game.id]?.quip} eloRanking={eloRanking} gameTier={gameTier} eloTierRank={eloTierRank} />
-        </div>
-      );
-    }
+    const common = {
+      game, allGames, sortBy, eloRanking, gameTier, eloTierRank,
+      tintColor: gameColors.get(game.id), onClick: () => onCardClick(game),
+    };
+    const library = {
+      idx, aiQuip: gameQuips[game.id]?.quip, isInQueue: isInQueue(game.id),
+      onStartGame: () => onStartGame(game),
+    };
+    const quickLog = (hours: number, date?: string) => onQuickLog(game, hours, date);
     return (
       <div key={game.id} className={animClass}>
-        <CompactCard game={game} allGames={allGames} idx={idx} onClick={() => onCardClick(game)} onLogTime={(d) => onLogTime(game, d)} onToggleQueue={() => onToggleQueue(game)} onDelete={() => onDelete(game)} onStartGame={() => onStartGame(game)} isInQueue={isInQueue(game.id)} sortBy={sortBy} tintColor={gameColors.get(game.id)} aiQuip={gameQuips[game.id]?.quip} eloRanking={eloRanking} gameTier={gameTier} eloTierRank={eloTierRank} />
+        {enhanced ? (
+          <EnhancedCard {...common} {...library} compact={cardViewMode === 'compact'} settings={enhanced}
+            onLog={() => onLogTime(game)} onQueue={() => onToggleQueue(game)} onComplete={() => onComplete(game)} />
+        ) : game.status === 'In Progress' ? (
+          <NowPlayingCard {...common} onComplete={() => onComplete(game)} onQuickLog={quickLog} />
+        ) : cardViewMode === 'poster' ? (
+          <PosterCard {...common} {...library} onQuickLog={quickLog} />
+        ) : (
+          <CompactCard {...common} {...library} onLogTime={date => onLogTime(game, date)}
+            onToggleQueue={() => onToggleQueue(game)} onDelete={() => onDelete(game)} />
+        )}
       </div>
     );
   };
@@ -2613,11 +2601,7 @@ function GameCardList({
               <span className="text-[10px] text-white/20">{nowPlayingGames.length}</span>
             </div>
             <div className="space-y-3">
-              {nowPlayingGames.map(g => (
-                <div key={g.id} className={`game-card-animate${enteringCards.has(g.id) ? ' game-card-enter' : ''}`}>
-                  <NowPlayingCard game={g} onComplete={() => onComplete(g)} allGames={allGames} onClick={() => onCardClick(g)} onQuickLog={(h, d) => onQuickLog(g, h, d)} sortBy={sortBy} tintColor={gameColors.get(g.id)} eloRanking={eloByGameId.get(g.id)} gameTier={tierAssignments[g.id] as GameTier | undefined} eloTierRank={eloTierRanks.get(g.id)} />
-                </div>
-              ))}
+              {nowPlayingGames.map(renderCard)}
             </div>
           </div>
         )}
@@ -2656,11 +2640,7 @@ function GameCardList({
             <span className="text-[10px] text-white/20">{nowPlayingGames.length}</span>
           </div>
           <div className="space-y-3">
-            {nowPlayingGames.map(g => (
-              <div key={g.id} className={`game-card-animate${enteringCards.has(g.id) ? ' game-card-enter' : ''}`}>
-                <NowPlayingCard game={g} onComplete={() => onComplete(g)} allGames={allGames} onClick={() => onCardClick(g)} onQuickLog={(h, d) => onQuickLog(g, h, d)} eloRanking={eloByGameId.get(g.id)} gameTier={tierAssignments[g.id] as GameTier | undefined} />
-              </div>
-            ))}
+            {nowPlayingGames.map(renderCard)}
           </div>
         </div>
       )}

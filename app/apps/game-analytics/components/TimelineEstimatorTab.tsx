@@ -1,25 +1,37 @@
 'use client';
 
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { GameArtwork } from './GameArtwork';
+
+import { useState, useMemo, useCallback } from 'react';
 import {
-  CalendarClock, AlarmClock, TrendingUp, ShoppingCart, Sparkles, Loader2,
-  Wallet, Gamepad2, ArrowRight, Tag, ExternalLink, AlertTriangle, CheckCircle2,
+  CalendarClock, ShoppingCart, Sparkles, Loader2,
+  Wallet, Gamepad2, Tag, ExternalLink, AlertTriangle, CheckCircle2,
   Clock, Search,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { Game, PurchaseQueueEntry } from '../lib/types';
-import { getUserGamingPace } from '../lib/calculations';
+import { SaleForecast } from './SaleForecast';
+import { QueuePreview } from './QueuePreview';
+import { getUserGamingPace, parseLocalDate } from '../lib/calculations';
 import {
   buildPlaythroughTimeline, detectGap, matchInterimGames, buildPurchaseCalendar,
-  computeScenarios, getRemainingHours,
   UpcomingRelease,
 } from '../lib/timeline-estimator';
-import { loadEstimatorSettings, saveEstimatorSettings, EstimatorSettings } from '../lib/estimator-settings';
+import type { EstimatorSettings } from '../lib/estimator-settings';
 import { lookupGameLength } from '../lib/ai-timeline-service';
 import { fetchDeals, getDealLink, CheapSharkDeal } from '../lib/cheapshark-api';
 
 interface TimelineEstimatorTabProps {
+  remainingMonth: number | null;
+  limits: Record<string,number>;
+  plusCount: number;
   userId: string | null;
+  watchEntries: PurchaseQueueEntry[];
+  onGoToBuyQueue: () => void;
+  todayKey: string;
+  settings: EstimatorSettings;
+  onSettingsChange: (next: EstimatorSettings) => void;
+  onApplyOrder: (ids: string[]) => Promise<void>;
   queuedGames: Game[];        // ordered Up Next queue (active first)
   allGames: Game[];
   upcomingEntries: PurchaseQueueEntry[]; // buy-queue entries releasing in the future
@@ -42,20 +54,11 @@ function humanizeWeeks(weeks: number): string {
 }
 
 export function TimelineEstimatorTab({
-  userId, queuedGames, allGames, upcomingEntries, annualBudget, yearSpent,
+  limits, remainingMonth, plusCount, userId, watchEntries, onGoToBuyQueue, todayKey, settings, onSettingsChange, onApplyOrder, queuedGames, allGames, upcomingEntries, annualBudget, yearSpent,
   onUpdateGame, onGoToQueue,
 }: TimelineEstimatorTabProps) {
   const pace = useMemo(() => getUserGamingPace(allGames), [allGames]);
-  const [settings, setSettings] = useState<EstimatorSettings>(() =>
-    loadEstimatorSettings(userId || 'local-user', pace)
-  );
-
-  // Persist whenever the user tweaks the pace knobs.
-  useEffect(() => {
-    saveEstimatorSettings(userId || 'local-user', settings);
-  }, [settings, userId]);
-
-  const today = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }, []);
+  const today = useMemo(() => parseLocalDate(todayKey), [todayKey]);
 
   const activeQueue = useMemo(
     () => queuedGames.filter(g => g.status !== 'Completed' && g.status !== 'Abandoned'),
@@ -74,7 +77,7 @@ export function TimelineEstimatorTab({
       .map(e => ({
         id: e.id,
         name: e.gameName,
-        date: new Date(e.releaseDate as string),
+        date: parseLocalDate(e.releaseDate!.slice(0, 10)),
         price: e.targetPrice ?? e.currentPrice ?? e.msrpEstimate ?? 70,
         isDayOne: e.isDayOneBuy,
         thumbnail: e.thumbnail,
@@ -96,17 +99,6 @@ export function TimelineEstimatorTab({
   const purchaseCalendar = useMemo(
     () => buildPurchaseCalendar(upcomingEntries, annualBudget, yearSpent),
     [upcomingEntries, annualBudget, yearSpent]
-  );
-
-  const scenarios = useMemo(() => computeScenarios(activeQueue, allGames, today, [
-    { label: 'Low', weeklyHours: settings.lowPace },
-    { label: 'Mid', weeklyHours: settings.weeklyHours },
-    { label: 'High', weeklyHours: settings.highPace },
-  ]), [activeQueue, allGames, today, settings]);
-
-  const totalRemaining = useMemo(
-    () => activeQueue.reduce((sum, g) => sum + getRemainingHours(g, allGames), 0),
-    [activeQueue, allGames]
   );
 
   // ── AI length lookup for queued games missing an estimate ──────────
@@ -146,12 +138,23 @@ export function TimelineEstimatorTab({
   }, []);
 
   const updatePace = (key: keyof EstimatorSettings, value: number) =>
-    setSettings(prev => ({ ...prev, [key]: Math.max(0.5, value) }));
+    onSettingsChange({ ...settings, [key]: Math.min(168, Math.max(0.5, value)) });
+
+  const forecast = (
+    <>
+    {plusCount>0 && <button className="mb-2 rounded-xl bg-indigo-400/10 p-3 text-left text-xs text-indigo-200" onClick={onGoToBuyQueue}>Check {plusCount} PS Plus matches in Buy Queue before spending. These titles are excluded from suggestions.</button>}
+    <SaleForecast limits={limits} userId={userId} today={today} queue={activeQueue} games={allGames}
+      settings={settings} watchEntries={watchEntries} onGoToBuyQueue={onGoToBuyQueue}
+      availableBudget={annualBudget === null ? remainingMonth : Math.max(0, Math.min(remainingMonth ?? Infinity, annualBudget-yearSpent))} />
+    </>
+  );
 
   // ── Empty state ────────────────────────────────────────────────────
   if (activeQueue.length === 0) {
     return (
-      <div className="text-center py-16">
+      <>
+      {forecast}
+      <div className="text-center py-8">
         <CalendarClock size={48} className="mx-auto mb-4 text-white/10" />
         <p className="text-white/40 text-sm">Nothing lined up to estimate yet</p>
         <p className="text-white/25 text-xs mt-1 max-w-xs mx-auto">
@@ -166,6 +169,7 @@ export function TimelineEstimatorTab({
           </button>
         )}
       </div>
+      </>
     );
   }
 
@@ -181,13 +185,19 @@ export function TimelineEstimatorTab({
       <div className="flex items-center gap-3">
         <CalendarClock size={24} className="text-purple-400" />
         <div>
-          <h2 className="text-xl font-semibold text-white">Timeline Estimator</h2>
-          <p className="text-xs text-white/40">When you&apos;ll finish, and what to buy next</p>
+          <h2 className="text-xl font-semibold text-white">Finish dates</h2>
+          <p className="text-xs text-white/40">{Number(timeline.reduce((sum, row) => sum + row.remainingHours, 0).toFixed(1))}h left in Up Next · Compare finish dates before changing your queue.</p>
         </div>
       </div>
 
-      {/* Pace controls */}
-      <div className="p-4 rounded-xl bg-white/[0.02] border border-white/5 space-y-3">
+      <button className="text-purple-200 rounded-lg bg-purple-500/10 px-3 min-h-11 text-sm"
+        onClick={() => document.getElementById('queue-preview')?.scrollIntoView({ block: 'start' })}>
+        Jump to queue comparison ↓
+      </button>
+      {forecast}
+
+      <details className="p-4 rounded-xl bg-white/[0.02] border border-white/5 space-y-3">
+        <summary className="cursor-pointer text-sm text-white/80">Edit saved pace and presets</summary>
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium text-white/80 flex items-center gap-2">
             <Clock size={15} className="text-white/40" /> Your weekly pace
@@ -205,7 +215,7 @@ export function TimelineEstimatorTab({
             <label key={key} className="block">
               <span className="text-[11px] text-white/40">{label} (h/wk)</span>
               <input
-                type="number" step="0.5" min="0.5"
+                type="number" step="0.5" min="0.5" max="168"
                 value={settings[key]}
                 onChange={e => updatePace(key, parseFloat(e.target.value) || 0)}
                 className={clsx(
@@ -216,13 +226,13 @@ export function TimelineEstimatorTab({
             </label>
           ))}
         </div>
-      </div>
+      </details>
 
       {/* Missing-length nudge */}
       {missingLength.length > 0 && (
-        <div className="p-3 rounded-xl border border-purple-500/20 bg-purple-500/5 flex items-center justify-between gap-3">
+        <div className="p-3 rounded-xl border border-purple-500/20 bg-purple-500/5 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-white/60">
-            {missingLength.length} queued game{missingLength.length !== 1 ? 's' : ''} {missingLength.length !== 1 ? 'have' : 'has'} no length set — using genre estimates for now.
+            {missingLength.length} queued game{missingLength.length !== 1 ? 's' : ''} {missingLength.length !== 1 ? 'have' : 'has'} no length set — using estimated lengths for now.
           </p>
           <button
             onClick={handleEstimateAll}
@@ -235,40 +245,17 @@ export function TimelineEstimatorTab({
         </div>
       )}
 
-      {/* Completion timeline */}
-      <section className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-white/80 flex items-center gap-2">
-            <TrendingUp size={15} className="text-purple-400" /> Completion Timeline
-          </h3>
-          <span className="text-[11px] text-white/40">{Math.round(totalRemaining)}h left · done {fmtDate(queueEndDate)}</span>
-        </div>
-        <div className="space-y-2">
-          {timeline.map((seg, i) => (
-            <div key={seg.game.id} className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.02] border border-white/5">
-              <div className="w-6 h-6 rounded-full bg-purple-500/15 text-purple-300 text-xs font-bold flex items-center justify-center shrink-0">
-                {i + 1}
-              </div>
-              {seg.game.thumbnail && (
-                <img src={seg.game.thumbnail} alt={seg.game.name} className="w-10 h-10 rounded-lg object-cover shrink-0" loading="lazy" />
-              )}
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-white/90 truncate">{seg.game.name}</p>
-                <p className="text-[11px] text-white/40">
-                  {Math.round(seg.remainingHours)}h left · {humanizeWeeks(seg.weeks)}
-                  {seg.isEstimatedLength && <span className="text-white/25"> · est. length</span>}
-                </p>
-              </div>
-              <div className="text-right shrink-0">
-                <p className="text-[10px] text-white/30 uppercase tracking-wide">Done</p>
-                <p className="text-xs font-semibold text-white/80">{fmtDate(seg.endDate)}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      <QueuePreview
+        key={JSON.stringify(activeQueue.map(g => g.id))}
+        timeline={timeline}
+        allGames={allGames}
+        releases={upcomingReleases}
+        today={today}
+        settings={settings}
+        onApplyOrder={onApplyOrder}
+      />
 
-      {/* Gap analysis */}
+      <h3 className="text-sm font-semibold text-white/80">After your current queue · {settings.weeklyHours}h/wk</h3>
       <section className={clsx('p-4 rounded-xl border space-y-2', gapColor)}>
         <div className="flex items-center gap-2">
           {gap.severity === 'long' || gap.severity === 'open-ended'
@@ -302,9 +289,7 @@ export function TimelineEstimatorTab({
           <div className="grid sm:grid-cols-2 gap-2">
             {interim.map(s => (
               <div key={s.game.id} className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.02] border border-white/5">
-                {s.game.thumbnail && (
-                  <img src={s.game.thumbnail} alt={s.game.name} className="w-10 h-10 rounded-lg object-cover shrink-0" loading="lazy" />
-                )}
+                <GameArtwork src={s.game.thumbnail} className="size-11 rounded-lg" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-white/90 truncate">{s.game.name}</p>
                   <p className="text-[11px] text-white/40">
@@ -378,9 +363,7 @@ export function TimelineEstimatorTab({
           <div className="space-y-2">
             {purchaseCalendar.map(row => (
               <div key={row.id} className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.02] border border-white/5">
-                {row.thumbnail && (
-                  <img src={row.thumbnail} alt={row.name} className="w-10 h-10 rounded-lg object-cover shrink-0" loading="lazy" />
-                )}
+                <GameArtwork src={row.thumbnail} className="size-11 rounded-lg" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <p className="text-sm font-medium text-white/90 truncate">{row.name}</p>
@@ -412,26 +395,6 @@ export function TimelineEstimatorTab({
         </section>
       )}
 
-      {/* Scenario comparison */}
-      <section className="space-y-2">
-        <h3 className="text-sm font-semibold text-white/80 flex items-center gap-2">
-          <AlarmClock size={15} className="text-cyan-400" /> Pace Scenarios — when you&apos;d clear the queue
-        </h3>
-        <div className="grid grid-cols-3 gap-2">
-          {scenarios.map(s => (
-            <div key={s.label} className={clsx(
-              'p-3 rounded-xl border text-center',
-              s.label === 'Mid' ? 'bg-purple-500/5 border-purple-500/20' : 'bg-white/[0.02] border-white/5'
-            )}>
-              <p className="text-[11px] text-white/40">{s.label} · {s.weeklyHours}h/wk</p>
-              <p className="text-sm font-semibold text-white/85 mt-1 flex items-center justify-center gap-1">
-                <ArrowRight size={12} className="text-white/30" /> {fmtDate(s.endDate)}
-              </p>
-              <p className="text-[10px] text-white/35 mt-0.5">{humanizeWeeks(s.weeks)}</p>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }

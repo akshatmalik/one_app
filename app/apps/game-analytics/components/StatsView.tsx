@@ -53,6 +53,7 @@ import {
 import { Game, GameStatus, AnalyticsSummary, BudgetSettings } from '../lib/types';
 import { calculateSummary, getCumulativeSpending, getHoursByMonth, getSpendingByMonth, parseLocalDate, getLibraryHealth, getRatingTierBands, getCloseRatingGroups, getRatingDistributionFine, formatRating } from '../lib/calculations';
 import { GameWithMetrics } from '../hooks/useAnalytics';
+import { PeriodInsights } from './PeriodInsights';
 import { PeriodStatsPanel } from './PeriodStatsPanel';
 import { FunStatsPanel } from './FunStatsPanel';
 import { AdvancedCharts } from './AdvancedCharts';
@@ -76,6 +77,7 @@ import { KpiTrendsPanel } from './KpiTrendsPanel';
 import clsx from 'clsx';
 
 interface StatsViewProps {
+  onOpenGame?: (id: string) => void;
   games: GameWithMetrics[];
   summary: AnalyticsSummary;
   budgets?: BudgetSettings[];
@@ -98,7 +100,7 @@ const STATUS_COLORS: Record<GameStatus, string> = {
 
 const CHART_COLORS = ['#8b5cf6', '#06b6d4', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#3b82f6', '#84cc16'];
 
-export function StatsView({ games, summary, budgets = [], onSetBudget, trophies, trophySummary, pinnedTrophyIds = [], onToggleTrophyPin, userId = '' }: StatsViewProps) {
+export function StatsView({ onOpenGame, games, summary, budgets = [], onSetBudget, trophies, trophySummary, pinnedTrophyIds = [], onToggleTrophyPin, userId = '' }: StatsViewProps) {
   const currentYear = new Date().getFullYear();
   const [selectedPeriod, setSelectedPeriod] = useState<'all' | number>(currentYear);
   const [isEditingBudget, setIsEditingBudget] = useState(false);
@@ -368,6 +370,8 @@ export function StatsView({ games, summary, budgets = [], onSetBudget, trophies,
 
   return (
     <div className="space-y-8">
+      <PeriodInsights games={games} onOpenGame={onOpenGame} />
+
       {/* Played & Bought — at-a-glance summaries for a custom date range */}
       <div className="space-y-3">
         <PlayedSummary games={games} />
@@ -1147,7 +1151,7 @@ export function StatsView({ games, summary, budgets = [], onSetBudget, trophies,
         return lastMonthGames.length > 0 && (
           <div className="space-y-2">
             <h3 className="text-sm font-medium text-white/50">Last 30 Days</h3>
-            <div className="flex gap-3 overflow-x-auto pb-2 -mx-4 px-4 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
+            <div className="flex gap-3 overflow-x-auto pb-2 -mx-3 px-3 sm:-mx-4 sm:px-4 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
               {/* Total Hours */}
               <div className="shrink-0 w-[160px]">
                 <HighlightCard

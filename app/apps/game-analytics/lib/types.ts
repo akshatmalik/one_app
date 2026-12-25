@@ -66,6 +66,7 @@ export interface Game {
   genre?: string;
   franchise?: string; // Game franchise/series (e.g., "The Witcher", "Final Fantasy")
   purchaseSource?: PurchaseSource;
+  purchaseQueueEntryId?: string;
   // Subscription/Free game tracking
   acquiredFree?: boolean; // Was this game acquired for free?
   originalPrice?: number; // Original value of the game (for calculating savings)
@@ -89,6 +90,7 @@ export interface Game {
   rawgRating?: number;
   awards?: GameAward[]; // User-given awards across all tiers
   isSpecial?: boolean; // Exceptional games the user loved despite any flaws
+  playNotBefore?: string; // Earliest local play date (YYYY-MM-DD), empty to clear
   queuePosition?: number; // Position in "Up Next" queue (1 = next to play, 2 = after that, etc.)
   createdAt: string;
   updatedAt: string;
@@ -327,6 +329,7 @@ export interface ErrorLogEntry {
 //   committed = counts toward the budget plan ("watching")
 //   maybe     = soft interest, excluded from budget totals
 //   deferred  = want it, but waiting for a discount/later — excluded from budget, home for deal alerts
+export type PurchaseDecision = 'now' | 'sale' | 'discount' | 'deadline' | 'potential' | 'reconsider';
 export type PurchaseIntent = 'committed' | 'maybe' | 'deferred';
 
 export interface PriceObservation {
@@ -338,16 +341,23 @@ export interface PurchaseQueueEntry {
   id: string;
   userId: string;
 
-  // Game identity (from RAWG search)
+  // Stable library and RAWG links, optional on legacy entries
+  gameId?: string;
+  rawgId?: number;
   gameName: string;
   thumbnail?: string;
   platform?: string;
   genre?: string;
+  releaseDateOverride?: boolean; // Keep a manual Buy Queue date when Radar changes.
   releaseDate?: string;       // ISO date string from RAWG; undefined = TBA
   metacriticScore?: number;
   rawgRating?: number;
 
   // Purchase intent
+  purchaseDecision?: PurchaseDecision;
+  targetDiscountPercent?: number | null; // Percentage points. Null clears a prior percentage on a dollar edit.
+  buyByDate?: string;
+  offerEndsOn?: string;
   isDayOneBuy: boolean;       // Buy immediately on release / right now
   targetPrice?: number;       // "Buy it when it drops to $X"
   currentPrice?: number;      // Manually entered from PS Store / wherever

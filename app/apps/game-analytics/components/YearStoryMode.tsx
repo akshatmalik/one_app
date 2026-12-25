@@ -2,7 +2,8 @@
 
 import { useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, ChevronLeft, ChevronRight, Play, Pause, ChevronDown, Lock } from 'lucide-react';
+import { RecapControls } from './RecapControls';
+import { Play, Pause, Lock } from 'lucide-react';
 import { World, GameArt, Sparkles } from './RewindArcade';
 import { categories } from '../lib/rewind';
 import { ShareButton } from './ShareButton';
@@ -201,29 +202,16 @@ export function YearStoryMode({ data, allGames, onClose, onAwards, yearTitle, ch
       transition={{ duration: 0.15 }}
       className="rw-story fixed inset-0 z-[60] bg-[#050508] overflow-hidden"
     >
-      <div className="rw-story-controls">
-        {active==='Private memories' ? <Lock size={20} aria-label="Private"/> : <ShareButton targetRef={screenCaptureRef} filename={`year-recap-${data.year}-${currentScreen + 1}`} variant="compact" />}
-        <div className="rw-track">
-          {screens.map((screen,i) => <button key={i} title={String(screen.key)} aria-label={'Go to slide '+(i+1)}
-            onClick={()=>jump(i)}>
-            <i className={i===currentScreen?'current':i<currentScreen?'past':''}/>
-          </button>)}
-        </div>
-        <button onClick={onClose} aria-label="Close recap"><X size={22}/></button>
-      </div>
-      <div className="rw-story-controls rw-story-bottom">
-        <button aria-label="Previous slide" disabled={!currentScreen} onClick={goToPrevious}><ChevronLeft/></button>
-        <label className="fr-select">{currentScreen+1} / {totalScreens} <ChevronDown size={14}/>
-          <select aria-label="Jump to chapter" value={currentScreen} onFocus={()=>setPlaying(false)} onChange={e=>{jump(+e.target.value);e.target.blur();}}>
-            {screens.map((s,i)=><option value={i} key={s.key}>{i+1} · {s.key}</option>)}
-          </select>
-        </label>
-        <button onClick={() => {if (currentScreen===totalScreens-1) setCurrentScreen(0); setPlaying(!playing);}}>
-          {playing?<Pause size={16}/>:<Play size={16}/>} {playing?'Pause':'Autoplay'}
-        </button>
-        <button aria-label={currentScreen===totalScreens-1?'Finish':'Next slide'}
-          onClick={currentScreen===totalScreens-1 ? onClose : goToNext}>{currentScreen===totalScreens-1?'Done':<ChevronRight/>}</button>
-      </div>
+      <RecapControls
+        period={data.year + ' in review'} screens={screens} current={currentScreen}
+        share={active === 'Private memories' ? <Lock size={20} aria-label="Private" /> :
+          <ShareButton targetRef={screenCaptureRef} filename={`year-recap-${data.year}-${currentScreen + 1}`} variant="compact" />}
+        onJump={jump} onClose={onClose} onPause={() => setPlaying(false)}
+        autoplay={<button className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/10 px-2"
+          onClick={() => { if (currentScreen === totalScreens - 1) setCurrentScreen(0); setPlaying(!playing); }}>
+          {playing ? <Pause size={16} /> : <Play size={16} />} {playing ? 'Pause' : 'Autoplay'}
+        </button>}
+      />
 
       <div className="h-full w-full cursor-pointer" onClick={guardClick(handleClick)}
         onPointerDownCapture={e=>{if ((e.target as Element).closest('button,label,input')) setPlaying(false);}}

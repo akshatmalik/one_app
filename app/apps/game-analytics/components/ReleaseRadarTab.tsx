@@ -17,6 +17,8 @@ type RadarView = 'radar' | 'picks';
 type RadarFilter = 'all' | ReleaseExcitement | 'released';
 
 interface ReleaseRadarTabProps {
+  onPlanPurchase: (game: Game) => void;
+  inBuyQueue: (game: Game) => boolean;
   games: Game[];
   userId: string | null;
   onAddGame: (data: Omit<Game, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<Game>;
@@ -148,7 +150,7 @@ function SavedReleaseCard({ entry, isChecking, onCheck, onRemove, onWishlist, on
             <span className="rounded-full border border-cyan-400/15 bg-cyan-400/[0.08] px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.14em] text-cyan-300/80">{entry.source === 'wishlist' ? 'Wishlist' : 'Watching'}</span>
             <span className="text-[10px]"><ScoreSignal metacritic={entry.metacritic} rawgRating={entry.rawgRating} /></span>
           </div>
-          <h3 className="truncate text-sm font-semibold text-white/90 sm:text-base">{entry.name}</h3>
+          <h3 className="break-words text-sm font-semibold text-white/90 sm:text-base">{entry.name}</h3>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px]">
             <span className={entry.releaseDate ? 'text-white/55' : 'text-amber-300/70'}>{formatReleaseDate(entry.releaseDate)}</span><span className="text-white/15">•</span>
             <span className="font-semibold text-cyan-300/80">{isReleased(entry.releaseDate) ? 'Released' : formatReleaseCountdown(entry.releaseDate)}</span>
@@ -194,12 +196,14 @@ function AiPickCard({ recommendation, onExcitement, onWishlist, onDismiss }: {
   );
 }
 
-function ReleaseDetails({ entry, onClose, onExcitement, onSaveNote, onStartPlaying }: {
+function ReleaseDetails({ onPlan, isPlanned, entry, onClose, onExcitement, onSaveNote, onStartPlaying }: {
   entry: RadarEntry;
   onClose: () => void;
   onExcitement: (value: ReleaseExcitement) => void;
   onSaveNote: (note: string) => void;
   onStartPlaying?: () => void;
+  onPlan?: () => void;
+  isPlanned?: boolean;
 }) {
   const [note, setNote] = useState(entry.note ?? '');
   const shareRef = useRef<HTMLDivElement>(null);
@@ -209,11 +213,11 @@ function ReleaseDetails({ entry, onClose, onExcitement, onSaveNote, onStartPlayi
     <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-white/10 bg-[#111118] shadow-2xl sm:rounded-3xl" onClick={event => event.stopPropagation()}>
         <div ref={shareRef} className="overflow-hidden rounded-t-3xl bg-gradient-to-br from-slate-950 via-[#151522] to-violet-950">
-          <div className="relative h-52 overflow-hidden">
-            {entry.thumbnail && <img src={entry.thumbnail} alt="" crossOrigin="anonymous" className="h-full w-full object-cover" />}
+          <div className="relative flex min-h-52 items-end overflow-hidden">
+            {entry.thumbnail && <img src={entry.thumbnail} alt="" crossOrigin="anonymous" className="absolute inset-0 h-full w-full object-cover" />}
             <div className="absolute inset-0 bg-gradient-to-t from-[#111118] via-black/30 to-transparent" />
             <button data-share-hide="true" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white/70 backdrop-blur"><X size={16} /></button>
-            <div className="absolute bottom-4 left-5 right-5"><div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-200/70">On my release radar</div><h2 className="text-2xl font-bold text-white">{entry.name}</h2><div className="mt-1 text-sm text-white/55">{formatReleaseDate(entry.releaseDate)}</div></div>
+            <div className="relative w-full break-words px-5 pb-4 pt-14"><div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-200/70">On my release radar</div><h2 className="text-2xl font-bold text-white">{entry.name}</h2><div className="mt-1 text-sm text-white/55">{formatReleaseDate(entry.releaseDate)}</div></div>
           </div>
           <div className="grid grid-cols-[1.2fr_1fr_1fr] gap-2 px-5 pb-5">
             <div className="rounded-2xl border border-cyan-400/15 bg-cyan-400/[0.07] p-3"><div className="text-2xl font-bold text-cyan-200">{released ? 'OUT' : countdown ?? 'TBA'}</div><div className="text-[9px] uppercase tracking-wider text-cyan-200/45">{released ? 'available now' : countdown === null ? 'date pending' : countdown === 1 ? 'day to go' : 'days to go'}</div></div>
@@ -227,6 +231,11 @@ function ReleaseDetails({ entry, onClose, onExcitement, onSaveNote, onStartPlayi
           <div><div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.15em] text-white/35">How excited are you?</div><ExcitementPicker value={entry.excitement} onChange={onExcitement} /></div>
           <div className="rounded-2xl border border-white/[0.06] bg-white/[0.025] p-4"><div className="flex items-center gap-2 text-xs font-semibold text-white/70"><MessageSquareText size={14} className="text-emerald-300" /> Review signal</div><div className="mt-3 flex items-center gap-4 text-sm"><ScoreSignal metacritic={entry.metacritic} rawgRating={entry.rawgRating} /></div><p className="mt-2 text-xs leading-relaxed text-white/35">{released ? entry.metacritic || entry.rawgRating ? 'Scores are available. Recheck to pull the latest consensus before you buy.' : 'No aggregate reviews are available from RAWG yet.' : 'Critic reviews usually arrive near launch. Recheck this game as the date gets closer.'}</p></div>
           <label className="block"><span className="text-[10px] font-semibold uppercase tracking-[0.15em] text-white/35">Why I’m watching</span><textarea value={note} onChange={event => setNote(event.target.value)} maxLength={240} placeholder="Waiting for performance reviews, loved the first game…" className="mt-2 min-h-20 w-full resize-none rounded-xl border border-white/[0.07] bg-white/[0.035] p-3 text-sm text-white/75 outline-none placeholder:text-white/20 focus:border-cyan-400/30" /></label>
+          {onPlan && (
+            <button onClick={onPlan} className="w-full rounded-xl bg-emerald-500/10 px-3 py-3 text-sm font-medium text-emerald-300 hover:bg-emerald-500/20">
+              {isPlanned ? 'View Buy Queue' : 'Plan purchase'}
+            </button>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex gap-2"><button onClick={() => { setNote('Waiting for reviews before buying.'); onSaveNote('Waiting for reviews before buying.'); }} className="rounded-xl bg-white/[0.05] px-3 py-2 text-xs text-white/50 hover:text-white/75">Wait for reviews</button>{released && onStartPlaying && <button onClick={onStartPlaying} className="rounded-xl bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300">Start playing</button>}</div><button onClick={() => onSaveNote(note.trim())} className="rounded-xl bg-cyan-500/15 px-4 py-2 text-xs font-semibold text-cyan-200">Save note</button></div>
           <div className="flex items-center justify-between border-t border-white/[0.06] pt-4"><span className="text-xs text-white/30">Share your countdown</span><ShareButton targetRef={shareRef} filename={`release-radar-${entry.name.replace(/\s+/g, '-').toLowerCase()}`} shareText={`${entry.name} is ${formatReleaseCountdown(entry.releaseDate)} away — it’s on my Release Radar.`} /></div>
         </div>
@@ -235,7 +244,7 @@ function ReleaseDetails({ entry, onClose, onExcitement, onSaveNote, onStartPlayi
   );
 }
 
-export function ReleaseRadarTab({ games, userId, onAddGame, onUpdateGame, onDeleteGame, onNotify }: ReleaseRadarTabProps) {
+export function ReleaseRadarTab({ onPlanPurchase, inBuyQueue, games, userId, onAddGame, onUpdateGame, onDeleteGame, onNotify }: ReleaseRadarTabProps) {
   const { upcomingPicks, watching, loading, generatingUpcoming, error, generateUpcoming, markDismissed, markWishlisted, updateRecommendation, checkReleaseDate } = useRecommendations(userId, games);
   const [view, setView] = useState<RadarView>('radar');
   const [filter, setFilter] = useState<RadarFilter>('all');
@@ -251,9 +260,17 @@ export function ReleaseRadarTab({ games, userId, onAddGame, onUpdateGame, onDele
     ...watchedReleases.map(rec => ({ key: `rec:${rec.id}`, source: 'recommendation' as const, id: rec.id, name: rec.gameName, thumbnail: rec.thumbnail, releaseDate: rec.releaseDate, checkedAt: rec.releaseDateCheckedAt, excitement: rec.releaseExcitement ?? 'interested', note: rec.anticipationNote, metacritic: rec.metacritic, rawgRating: rec.rawgRating })),
   ].sort(sortByRelease), [wishlist, watchedReleases]);
   const selectedEntry = entries.find(entry => entry.key === selectedKey) ?? null;
+  const selectedGame = selectedEntry?.source === 'wishlist' ? wishlist.find(g => g.id === selectedEntry.id) : undefined;
   const filteredEntries = entries.filter(entry => filter === 'all' || (filter === 'released' ? isReleased(entry.releaseDate) : entry.excitement === filter));
   const groupedEntries = useMemo(() => { const groups = new Map<string, RadarEntry[]>(); for (const entry of filteredEntries) { const group = releaseGroup(entry); groups.set(group, [...(groups.get(group) ?? []), entry]); } return groups; }, [filteredEntries]);
-  const featured = entries.find(entry => !isReleased(entry.releaseDate) && !!entry.releaseDate) ?? entries[0];
+  const upcoming = entries.filter(entry => !isReleased(entry.releaseDate) && parseReleaseDate(entry.releaseDate));
+  const featured = upcoming.find(entry => entry.excitement === 'must-play') ?? upcoming[0] ?? entries.find(entry => !entry.releaseDate) ?? entries.at(-1);
+  const conflicts = upcoming.flatMap((entry, index) => {
+    const next = upcoming[index + 1];
+    if (!next) return [];
+    const days = getReleaseCountdown(next.releaseDate)! - getReleaseCountdown(entry.releaseDate)!;
+    return days <= 7 ? [{ entry, next, days }] : [];
+  });
   const missingWishlistDates = wishlist.filter(game => !game.releaseDate && !game.releaseDateCheckedAt);
   const datedCount = entries.filter(entry => !!entry.releaseDate).length;
   const mustPlayCount = entries.filter(entry => entry.excitement === 'must-play').length;
@@ -271,16 +288,33 @@ export function ReleaseRadarTab({ games, userId, onAddGame, onUpdateGame, onDele
       <section className="relative overflow-hidden rounded-3xl border border-cyan-400/10 bg-gradient-to-br from-cyan-500/[0.09] via-white/[0.025] to-violet-500/[0.08] p-4 sm:p-6">
         <div className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-cyan-400/10 blur-3xl" />
         <div className="relative flex items-start justify-between gap-3"><div><div className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-300/60"><Radar size={13} /> Release Radar</div><h2 className="text-xl font-semibold tracking-tight text-white sm:text-2xl">What are you counting down to?</h2><p className="mt-1.5 max-w-xl text-xs leading-relaxed text-white/40 sm:text-sm">Track the dates, the review signal, and exactly how hyped you are.</p></div><button onClick={checkAll} disabled={syncing || entries.length === 0} aria-label="Check all release dates and scores" className="flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.07] bg-black/15 px-3 text-[11px] font-medium text-white/50 hover:text-white/80 disabled:opacity-30"><RefreshCw size={13} className={syncing ? 'animate-spin' : ''} /><span className="hidden sm:inline">Refresh signal</span></button></div>
-        {featured ? <button onClick={() => setSelectedKey(featured.key)} className="relative mt-5 flex w-full overflow-hidden rounded-2xl border border-cyan-300/15 bg-black/20 text-left hover:border-cyan-300/30">{featured.thumbnail && <img src={featured.thumbnail} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />}<div className="absolute inset-0 bg-gradient-to-r from-[#111118]/95 via-[#111118]/75 to-violet-950/40" /><div className="relative flex w-full items-center justify-between gap-4 p-4 sm:p-5"><div className="min-w-0"><div className="text-[9px] font-semibold uppercase tracking-[0.18em] text-cyan-200/55">Next on your radar</div><div className="mt-1 truncate text-lg font-bold text-white sm:text-xl">{featured.name}</div><div className="mt-1 flex items-center gap-2 text-xs text-white/45"><span>{formatReleaseDate(featured.releaseDate)}</span><span>·</span><ScoreSignal metacritic={featured.metacritic} rawgRating={featured.rawgRating} /></div></div><div className="shrink-0 rounded-2xl border border-cyan-300/15 bg-cyan-300/[0.08] px-4 py-3 text-center"><div className="text-3xl font-black tracking-tight text-cyan-100">{getReleaseCountdown(featured.releaseDate) ?? 'TBA'}</div><div className="text-[9px] uppercase tracking-[0.16em] text-cyan-200/45">days to go</div></div></div></button> : <div className="relative mt-5 rounded-2xl border border-dashed border-white/[0.08] p-5 text-center text-xs text-white/30">Your next big countdown will live here.</div>}
+        {featured ? <button onClick={() => setSelectedKey(featured.key)} className="relative mt-5 flex w-full overflow-hidden rounded-2xl border border-cyan-300/15 bg-black/20 text-left hover:border-cyan-300/30">{featured.thumbnail && <img src={featured.thumbnail} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />}<div className="absolute inset-0 bg-gradient-to-r from-[#111118]/95 via-[#111118]/75 to-violet-950/40" /><div className="relative flex w-full flex-col items-start justify-between gap-3 p-4 sm:flex-row sm:items-center sm:p-5"><div className="min-w-0"><div className="text-[9px] font-semibold uppercase tracking-[0.18em] text-cyan-200/55">{featured.excitement === 'must-play' ? 'Must play' : 'On your radar'}</div><div className="mt-1 break-words text-lg font-bold text-white sm:text-xl">{featured.name}</div><div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-white/60"><span>{formatReleaseDate(featured.releaseDate)}</span><span>·</span><ScoreSignal metacritic={featured.metacritic} rawgRating={featured.rawgRating} /></div></div><div className="shrink-0 rounded-2xl border border-cyan-300/15 bg-cyan-300/[0.08] px-4 py-3 text-center"><div className="text-3xl font-black tracking-tight text-cyan-100">{isReleased(featured.releaseDate) ? 'Out' : getReleaseCountdown(featured.releaseDate) ?? 'TBA'}</div><div className="text-[9px] uppercase tracking-[0.16em] text-cyan-200/45">{!featured.releaseDate ? 'Date pending' : isReleased(featured.releaseDate) ? 'Now' : 'days to go'}</div></div></div></button> : <div className="relative mt-5 rounded-2xl border border-dashed border-white/[0.08] p-5 text-center text-xs text-white/30">Your next big countdown will live here.</div>}
         <div className="relative mt-3 grid grid-cols-3 gap-2">{[{ value: entries.length, label: 'Tracked' }, { value: datedCount, label: 'Dated' }, { value: mustPlayCount, label: 'Must play' }].map(stat => <div key={stat.label} className="rounded-xl border border-white/[0.06] bg-black/10 px-3 py-2.5"><div className="text-lg font-semibold text-white/85">{stat.value}</div><div className="text-[9px] uppercase tracking-wider text-white/30">{stat.label}</div></div>)}</div>
       </section>
+      {view === 'radar' && conflicts.length > 0 && (
+        <section className="space-y-2 rounded-xl border border-amber-300/15 bg-amber-400/5 p-3">
+          <h3 className="text-sm font-semibold text-amber-200">Release conflicts</h3>
+          {conflicts.map(({ entry, next, days }) => (
+            <p key={entry.key} className="break-words text-xs leading-5 text-white/70">
+              <button onClick={() => setSelectedKey(entry.key)} className="text-left font-medium text-white hover:underline">{entry.name}</button>
+              {' and '}
+              <button onClick={() => setSelectedKey(next.key)} className="text-left font-medium text-white hover:underline">{next.name}</button>
+              {days ? ` launch ${days} day${days === 1 ? '' : 's'} apart, starting ${formatReleaseDate(entry.releaseDate)}.` : ` both launch on ${formatReleaseDate(entry.releaseDate)}.`}
+            </p>
+          ))}
+        </section>
+      )}
       {missingWishlistDates.length > 0 && <button onClick={syncWishlist} disabled={syncing} className="group flex w-full items-center gap-3 rounded-2xl border border-amber-400/10 bg-amber-400/[0.045] p-3.5 text-left hover:border-amber-400/20"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/10 text-amber-300"><CalendarDays size={18} /></div><div className="min-w-0 flex-1"><div className="text-xs font-semibold text-white/80">Complete your release radar</div><div className="mt-0.5 text-[10px] text-white/35">Check {missingWishlistDates.length} wishlist game{missingWishlistDates.length === 1 ? '' : 's'} for dates and review scores</div></div>{syncing ? <Loader2 size={15} className="animate-spin text-amber-300" /> : <ChevronRight size={15} className="text-white/20 group-hover:text-amber-300" />}</button>}
       <div className="grid grid-cols-2 gap-1 rounded-xl bg-white/[0.025] p-1">{([{ id: 'radar', label: 'My Radar', icon: Eye, count: entries.length }, { id: 'picks', label: 'AI Picks', icon: Sparkles, count: upcomingPicks.length }] as const).map(item => <button key={item.id} onClick={() => setView(item.id)} aria-pressed={view === item.id} className={clsx('flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-all', view === item.id ? 'border border-cyan-400/15 bg-cyan-400/[0.08] text-cyan-200' : 'text-white/35 hover:text-white/60')}><item.icon size={13} /> {item.label} <span className="text-[9px] opacity-50">{item.count}</span></button>)}</div>
       {error && <div className="rounded-xl border border-red-400/15 bg-red-400/[0.06] px-3 py-2 text-xs text-red-300/80">{error.message}</div>}
       {view === 'radar' && (entries.length > 0 ? <div className="space-y-5"><div className="flex gap-1.5 overflow-x-auto pb-1">{([{ id: 'all', label: 'All' }, ...EXCITEMENT.map(item => ({ id: item.id, label: item.label })), { id: 'released', label: 'Released' }] as Array<{ id: RadarFilter; label: string }>).map(item => <button key={item.id} onClick={() => setFilter(item.id)} className={clsx('shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-medium', filter === item.id ? 'border-cyan-400/25 bg-cyan-400/10 text-cyan-200' : 'border-white/[0.06] text-white/30 hover:text-white/55')}>{item.label}</button>)}</div>{filteredEntries.length > 0 ? Array.from(groupedEntries.entries()).map(([group, groupEntries]) => <section key={group} className="space-y-2.5"><div className="flex items-center gap-2"><Clock3 size={12} className="text-cyan-300/60" /><h3 className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/40">{group}</h3><span className="text-[9px] text-white/20">{groupEntries.length}</span></div><div className="grid grid-cols-1 gap-3 md:grid-cols-2">{groupEntries.map(entry => { const game = entry.source === 'wishlist' ? wishlist.find(item => item.id === entry.id) : undefined; const rec = entry.source === 'recommendation' ? watchedReleases.find(item => item.id === entry.id) : undefined; return <SavedReleaseCard key={entry.key} entry={entry} isChecking={checkingIds.has(entry.id)} onOpen={() => setSelectedKey(entry.key)} onCheck={() => withChecking(entry.id, () => game ? checkWishlistGame(game) : checkReleaseDate(entry.id))} onExcitement={value => void setEntryExcitement(entry, value)} onWishlist={rec ? () => void addRecommendationToWishlist(rec) : undefined} onRemove={() => game ? void onDeleteGame(game.id) : void markDismissed(entry.id)} />; })}</div></section>) : <div className="rounded-2xl border border-dashed border-white/[0.08] py-10 text-center text-xs text-white/30">No releases match this filter yet.</div>}</div> : <div className="rounded-2xl border border-dashed border-white/[0.08] py-12 text-center"><Eye size={28} className="mx-auto text-white/10" /><p className="mt-3 text-sm font-medium text-white/45">Nothing on your radar yet</p><p className="mx-auto mt-1 max-w-xs text-xs text-white/25">Open AI Picks and mark releases Interested, Excited, or Must Play.</p><button onClick={() => setView('picks')} className="mt-4 rounded-xl bg-cyan-500/10 px-4 py-2 text-xs font-medium text-cyan-300">See AI Picks</button></div>)}
       {view === 'picks' && <div className="space-y-4"><button onClick={generateUpcoming} disabled={generatingUpcoming || games.length === 0} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-violet-400/15 bg-gradient-to-r from-violet-500/10 to-cyan-500/10 text-sm font-medium text-violet-200 hover:from-violet-500/15 hover:to-cyan-500/15 disabled:opacity-35">{generatingUpcoming ? <><Loader2 size={15} className="animate-spin" /> AI is scanning upcoming releases…</> : <><WandSparkles size={15} /> {upcomingPicks.length ? 'Refresh AI picks' : 'Find releases for me'}</>}</button>{loading ? <div className="flex justify-center py-12"><Loader2 className="animate-spin text-white/20" /></div> : upcomingPicks.length > 0 ? <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{[...upcomingPicks].sort((a, b) => (b.hypeScore ?? 0) - (a.hypeScore ?? 0)).map(rec => <AiPickCard key={rec.id} recommendation={rec} onExcitement={value => void updateRecommendation(rec.id, { status: 'watching', releaseExcitement: value, respondedAt: new Date().toISOString() })} onWishlist={() => void addRecommendationToWishlist(rec)} onDismiss={() => void markDismissed(rec.id)} />)}</div> : !generatingUpcoming && <div className="rounded-2xl border border-dashed border-white/[0.08] py-12 text-center"><Sparkles size={28} className="mx-auto text-violet-300/15" /><p className="mt-3 text-sm font-medium text-white/45">Your signal is ready</p><p className="mx-auto mt-1 max-w-xs text-xs text-white/25">AI uses your library and play history to choose the strongest upcoming matches.</p></div>}</div>}
       <div className="flex items-center justify-center gap-2 pt-1 text-[9px] text-white/20"><Check size={10} /> Dates and aggregate scores come from RAWG. AI only ranks relevance.</div>
-      {selectedEntry && <ReleaseDetails entry={selectedEntry} onClose={() => setSelectedKey(null)} onExcitement={value => void setEntryExcitement(selectedEntry, value)} onSaveNote={note => void saveEntryNote(selectedEntry, note)} onStartPlaying={selectedEntry.source === 'wishlist' ? async () => { await onUpdateGame(selectedEntry.id, { status: 'In Progress', startDate: new Date().toISOString().slice(0, 10) }); setSelectedKey(null); onNotify?.(`${selectedEntry.name} moved to Playing`, 'success'); } : undefined} />}
+      {selectedEntry && <ReleaseDetails
+        entry={selectedEntry}
+        isPlanned={selectedGame && inBuyQueue(selectedGame)}
+        onPlan={selectedGame ? () => { setSelectedKey(null); onPlanPurchase(selectedGame); } : undefined}
+        onClose={() => setSelectedKey(null)} onExcitement={value => void setEntryExcitement(selectedEntry, value)} onSaveNote={note => void saveEntryNote(selectedEntry, note)} onStartPlaying={selectedEntry.source === 'wishlist' ? async () => { await onUpdateGame(selectedEntry.id, { status: 'In Progress', startDate: new Date().toISOString().slice(0, 10) }); setSelectedKey(null); onNotify?.(`${selectedEntry.name} moved to Playing`, 'success'); } : undefined} />}
     </div>
   );
 }

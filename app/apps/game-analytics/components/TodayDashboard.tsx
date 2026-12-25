@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { Moon, ArrowRight, Bell, Sparkles, Radar, Hourglass } from 'lucide-react';
+import { ArrowRight, Bell, Sparkles, Radar, Hourglass, Plus } from 'lucide-react';
 import { Game } from '../lib/types';
 import { GameAlert, ReplayCandidate, WishlistAffordabilityItem, ALERT_SEVERITY_ORDER, getQueueShameData, QueueShameTier } from '../lib/calculations';
 import { TimeCapsule } from '../lib/timecapsule-storage';
@@ -18,7 +18,10 @@ interface TodayDashboardProps {
   wishlistNextAffordable?: WishlistAffordabilityItem;
   alerts: GameAlert[];
   onAlertAction: (alert: GameAlert) => void;
-  onPlayTonight: () => void;
+  continuePlaying: React.ReactNode;
+  tonight: React.ReactNode;
+  overview: React.ReactNode;
+  onAddGame: () => void;
   dueCapsules?: TimeCapsule[];
   onOpenTimeCapsule?: () => void;
   onOpenReplayRadar?: () => void;
@@ -47,9 +50,9 @@ function getGreeting(): string {
   return 'Good evening';
 }
 
-export function TodayDashboard({ games, userId, replayCandidate, wishlistNextAffordable, alerts, onAlertAction, onPlayTonight, dueCapsules, onOpenTimeCapsule, onOpenReplayRadar, onOpenQueue }: TodayDashboardProps) {
-  const greeting = useMemo(() => getGreeting(), []);
-  const dateLabel = useMemo(() => new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }), []);
+export function TodayDashboard({ games, userId, replayCandidate, wishlistNextAffordable, alerts, onAlertAction, continuePlaying, tonight, overview, onAddGame, dueCapsules, onOpenTimeCapsule, onOpenReplayRadar, onOpenQueue }: TodayDashboardProps) {
+  const greeting = getGreeting();
+  const dateLabel = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const topAlert = useMemo(() => {
     if (alerts.length === 0) return undefined;
     return [...alerts].sort((a, b) => ALERT_SEVERITY_ORDER[a.severity] - ALERT_SEVERITY_ORDER[b.severity])[0];
@@ -70,7 +73,10 @@ export function TodayDashboard({ games, userId, replayCandidate, wishlistNextAff
   if (games.length === 0) {
     return (
       <div className="text-center py-16 text-white/40">
-        <p className="text-sm">Add a few games to unlock your daily dashboard.</p>
+        <p className="text-sm">Add a game to get a pick for tonight.</p>
+        <button onClick={onAddGame} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-indigo-500/20 px-4 py-2 text-sm text-indigo-200">
+          <Plus size={16} /> Add your first game
+        </button>
       </div>
     );
   }
@@ -82,16 +88,12 @@ export function TodayDashboard({ games, userId, replayCandidate, wishlistNextAff
           <h2 className="text-xl font-semibold text-white">{greeting}</h2>
           <p className="text-sm text-white/40">{dateLabel}</p>
         </div>
-        <div className="flex items-center gap-3">
-          <ActivityPulse games={games} />
-          <button
-            onClick={onPlayTonight}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25 transition-colors text-sm font-medium"
-          >
-            <Moon size={14} /> Play Tonight
-          </button>
-        </div>
+        <ActivityPulse games={games} />
       </div>
+
+      {continuePlaying}
+      {tonight}
+      {overview}
 
       {topAlert && (
         <button
@@ -136,48 +138,53 @@ export function TodayDashboard({ games, userId, replayCandidate, wishlistNextAff
         </button>
       )}
 
-      {replayCandidate && onOpenReplayRadar && (
-        <button
-          onClick={onOpenReplayRadar}
-          className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 text-left transition-colors hover:brightness-110"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <Radar size={16} className="flex-shrink-0 text-emerald-300" />
-            <div className="min-w-0">
-              <p className="text-sm font-medium truncate text-emerald-300">Worth revisiting: {replayCandidate.game.name}</p>
-              <p className="text-xs text-white/40 truncate">{replayCandidate.headline}</p>
-            </div>
-          </div>
-          <span className="flex-shrink-0 flex items-center gap-1 text-xs text-white/40">
-            Replay Radar <ArrowRight size={12} />
-          </span>
-        </button>
-      )}
+      <details className="group rounded-xl border border-white/10">
+        <summary className="cursor-pointer px-4 py-3 text-sm text-white/65 hover:text-white">More for today · Quests, memories & suggestions</summary>
+        <div className="space-y-3 px-3 pb-3">
+          {replayCandidate && onOpenReplayRadar && (
+            <button
+              onClick={onOpenReplayRadar}
+              className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 text-left transition-colors hover:brightness-110"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Radar size={16} className="flex-shrink-0 text-emerald-300" />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate text-emerald-300">Worth revisiting: {replayCandidate.game.name}</p>
+                  <p className="text-xs text-white/40 truncate">{replayCandidate.headline}</p>
+                </div>
+              </div>
+              <span className="flex-shrink-0 flex items-center gap-1 text-xs text-white/40">
+                Replay Radar <ArrowRight size={12} />
+              </span>
+            </button>
+          )}
 
-      {worstQueueShame && onOpenQueue && (
-        <button
-          onClick={onOpenQueue}
-          className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-left transition-colors hover:brightness-110"
-          style={{ borderColor: `${worstQueueShame.shame.color}4d`, backgroundColor: `${worstQueueShame.shame.color}1a` }}
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <Hourglass size={16} className="flex-shrink-0" style={{ color: worstQueueShame.shame.color }} />
-            <div className="min-w-0">
-              <p className="text-sm font-medium truncate" style={{ color: worstQueueShame.shame.color }}>
-                {worstQueueShame.shame.icon} {worstQueueShame.game.name} — {worstQueueShame.shame.tierLabel}
-              </p>
-              <p className="text-xs text-white/40 truncate">{worstQueueShame.shame.message}</p>
-            </div>
-          </div>
-          <span className="flex-shrink-0 flex items-center gap-1 text-xs text-white/40">
-            View Queue <ArrowRight size={12} />
-          </span>
-        </button>
-      )}
+          {worstQueueShame && onOpenQueue && (
+            <button
+              onClick={onOpenQueue}
+              className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-left transition-colors hover:brightness-110"
+              style={{ borderColor: `${worstQueueShame.shame.color}4d`, backgroundColor: `${worstQueueShame.shame.color}1a` }}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Hourglass size={16} className="flex-shrink-0" style={{ color: worstQueueShame.shame.color }} />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate" style={{ color: worstQueueShame.shame.color }}>
+                    {worstQueueShame.shame.icon} {worstQueueShame.game.name} — {worstQueueShame.shame.tierLabel}
+                  </p>
+                  <p className="text-xs text-white/40 truncate">{worstQueueShame.shame.message}</p>
+                </div>
+              </div>
+              <span className="flex-shrink-0 flex items-center gap-1 text-xs text-white/40">
+                View Queue <ArrowRight size={12} />
+              </span>
+            </button>
+          )}
 
-      <OnThisDayCard games={games} />
-      <FortuneCookie games={games} replayCandidate={replayCandidate} wishlistNextAffordable={wishlistNextAffordable} />
-      <DailyQuestPanel games={games} userId={userId} />
+          <OnThisDayCard games={games} />
+          <FortuneCookie games={games} replayCandidate={replayCandidate} wishlistNextAffordable={wishlistNextAffordable} />
+          <DailyQuestPanel games={games} userId={userId} />
+        </div>
+      </details>
     </div>
   );
 }

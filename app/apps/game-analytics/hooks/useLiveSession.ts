@@ -20,22 +20,24 @@ interface StoredLiveSession extends LiveSessionTarget {
   isPaused: boolean;
 }
 
-function readStored(): StoredLiveSession | null {
+function readStored(key: string): StoredLiveSession | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as StoredLiveSession) : null;
   } catch {
     return null;
   }
 }
 
-function writeStored(session: StoredLiveSession | null) {
+function writeStored(key: string, session: StoredLiveSession | null) {
   if (typeof window === 'undefined') return;
-  if (session) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-  } else {
-    localStorage.removeItem(STORAGE_KEY);
+  try {
+    if (session) localStorage.setItem(key, JSON.stringify(session));
+    else localStorage.removeItem(key);
+    return true;
+  } catch {
+    // A blocked or full storage area must not prevent in-memory pause or stop.
   }
 }
 
@@ -48,8 +50,18 @@ export interface LiveSessionStopResult {
  * Tracks a single global active play-session timer, persisted to localStorage so it
  * survives tab switches and page reloads. Only one game can be timed at a time.
  */
-export function useLiveSession() {
-  const [session, setSession] = useState<StoredLiveSession | null>(() => readStored());
+export function useLiveSession(userId: string | null, games: { id: string }[]) {
+  const key = `${STORAGE_KEY}-${userId ?? 'local-user'}`;
+  const [session, setSession] = useState<StoredLiveSession | null>(() => readStored(key));
+  useEffect(() => {
+    // Migrate the former global timer only if this account owns the timed game.
+    if (session || !games.length) return;
+    const legacy = readStored(STORAGE_KEY);
+    if (legacy && games.some(game => game.id === legacy.gameId)) {
+      if (writeStored(key, legacy)) writeStored(STORAGE_KEY, null);
+      setSession(legacy);
+    }
+  }, [key, games, session]);
   const [now, setNow] = useState(() => Date.now());
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -75,10 +87,10 @@ export function useLiveSession() {
       accumulatedMs: 0,
       isPaused: false,
     };
-    writeStored(next);
+    writeStored(key, next);
     setSession(next);
     setNow(ts);
-  }, []);
+  }, [key]);
 
   const pause = useCallback(() => {
     setSession((prev) => {
@@ -88,36 +100,36 @@ export function useLiveSession() {
         accumulatedMs: prev.accumulatedMs + Math.max(0, Date.now() - prev.startedAt),
         isPaused: true,
       };
-      writeStored(next);
+      writeStored(key, next);
       return next;
     });
-  }, []);
+  }, [key]);
 
   const resume = useCallback(() => {
     setSession((prev) => {
       if (!prev || !prev.isPaused) return prev;
       const next: StoredLiveSession = { ...prev, startedAt: Date.now(), isPaused: false };
-      writeStored(next);
+      writeStored(key, next);
       return next;
     });
-  }, []);
+  }, [key]);
 
   const stop = useCallback((): LiveSessionStopResult | null => {
     const prev = session;
     if (!prev) return null;
     const finalElapsedMs = prev.accumulatedMs + (prev.isPaused ? 0 : Math.max(0, Date.now() - prev.startedAt));
-    writeStored(null);
+    writeStored(key, null);
     setSession(null);
     return { elapsedMs: finalElapsedMs, firstStartedAt: prev.firstStartedAt };
-  }, [session]);
+  }, [session, key]);
 
   const discard = useCallback(() => {
-    writeStored(null);
+    writeStored(key, null);
     setSession(null);
-  }, []);
+  }, [key]);
 
   return {
-    activeSession: session as LiveSessionTarget | null,
+    activeSession: session,
     isPaused: session?.isPaused ?? false,
     elapsedMs,
     start,

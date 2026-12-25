@@ -256,5 +256,9 @@ class HybridGameRepository extends HybridRepository<GameRepository> implements G
   }
 }
 
-// Export singleton
-export const gameRepository: GameRepository = new HybridGameRepository();
+// An in-flight save keeps its original account even after another user signs in.
+export function createGameRepository(userId: string | null): GameRepository {
+  const repository = new HybridGameRepository();
+  repository.setUserId(userId ?? 'local-user');
+  return repository;
+}

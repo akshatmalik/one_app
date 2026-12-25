@@ -1,6 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import type { usePurchaseQueue } from '../hooks/usePurchaseQueue';
+
+import { localPurchaseDate, samePurchase } from '../lib/purchase';
+import { formatCurrency } from '../lib/format';
+import { formatReleaseDate } from '../lib/release-date';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Sparkles, Loader2, Bookmark, Eye, EyeOff, Undo2, Trash2,
   AlertTriangle, X, ChevronDown, ChevronUp, Gift,
@@ -33,6 +38,7 @@ const CATEGORY_ORDER: RecommendationCategory[] = [
 ];
 
 interface DiscoverTabProps {
+  purchaseQueue: Pick<ReturnType<typeof usePurchaseQueue>, 'watchEntries' | 'deleteEntry'>;
   games: Game[];
   userId: string | null;
   onAddGame: (data: Omit<Game, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<Game>;
@@ -42,7 +48,7 @@ interface DiscoverTabProps {
   focusPsPlusSignal?: number;
 }
 
-export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGame, focusPsPlusSignal }: DiscoverTabProps) {
+export function DiscoverTab({ purchaseQueue, games, userId, onAddGame, onAddToQueue, onUpdateGame, focusPsPlusSignal }: DiscoverTabProps) {
   const {
     suggested,
     interested,
@@ -134,6 +140,19 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
   }, [onAddGame, markPlayed]);
 
   const totalInterested = interested.length;
+  const [addingOwned, setAddingOwned] = useState(false);
+  const [queueError, setQueueError] = useState(false);
+  const ownedPick = useMemo(() => {
+    const candidates = games.filter(g => (g.status === 'Not Started' || g.status === 'Pick Up Later')
+      && (g.queuePosition == null) && !tasteProfile.avoidGenres.includes(g.genre ?? ''));
+    for (const genre of tasteProfile.topGenres) {
+      const match = candidates.find(g => g.genre === genre);
+      if (match) return { game: match, reason: `${genre} is one of your top genres.` };
+    }
+    const game = candidates.find(g => g.status === 'Pick Up Later') ?? candidates[0];
+    return game && { game, reason: game.status === 'Pick Up Later' ? 'You saved this one to resume.' : 'Still unplayed in your library.' };
+  }, [games, tasteProfile]);
+
 
   // Render a categorized "For You" section
   const renderCategorySection = (category: RecommendationCategory, recs: GameRecommendation[]) => {
@@ -200,26 +219,12 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
         </div>
       )}
 
-      {/* Ask About a Game */}
-      <AskAboutGame onAnalyze={analyzeGame} analyzing={analyzing} />
-
-      {/* Taste Profile Panel (collapsible) */}
-      <TasteProfilePanel
-        profile={tasteProfile}
-        autoProfile={autoProfile}
-        overrides={profileOverrides}
-        onUpdateOverrides={updateProfileOverrides}
-        onReset={resetProfileOverrides}
-        userPrompt={userPrompt}
-        onUserPromptChange={setUserPrompt}
-      />
-
       {/* Sub-tab navigation */}
       <div className="flex items-center gap-1 bg-white/[0.02] rounded-lg p-1">
         <button
           onClick={() => setSection('for-you')}
           className={clsx(
-            'flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-all',
+            'flex-1 flex items-center justify-center gap-1 px-1 sm:px-3 py-2 rounded-md text-xs font-medium transition-all',
             section === 'for-you'
               ? 'bg-purple-500/10 text-purple-300 border border-purple-500/20'
               : 'text-white/40 hover:text-white/60'
@@ -234,7 +239,7 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
         <button
           onClick={() => setSection('interested')}
           className={clsx(
-            'flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-all',
+            'flex-1 flex items-center justify-center gap-1 px-1 sm:px-3 py-2 rounded-md text-xs font-medium transition-all',
             section === 'interested'
               ? 'bg-blue-500/10 text-blue-300 border border-blue-500/20'
               : 'text-white/40 hover:text-white/60'
@@ -249,7 +254,7 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
         <button
           onClick={() => setSection('ps-plus')}
           className={clsx(
-            'flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-all',
+            'flex-1 flex items-center justify-center gap-1 px-1 sm:px-3 py-2 rounded-md text-xs font-medium transition-all',
             section === 'ps-plus'
               ? 'bg-indigo-500/10 text-indigo-300 border border-indigo-500/20'
               : 'text-white/40 hover:text-white/60'
@@ -263,15 +268,27 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
       {/* ── For You Tab ─────────────────────────────────── */}
       {section === 'for-you' && (
         <div className="space-y-6">
-          {/* Chat interface */}
-          <RecommendationChat
-            chatHistory={chatHistory}
-            chatGenerating={chatGenerating}
-            chatError={chatError}
-            onSend={sendChatMessage}
-            onClear={clearChat}
-            hasGames={games.length > 0}
-          />
+          {ownedPick && (
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300/15 bg-emerald-400/[0.06] p-4">
+              <div className="min-w-0 flex-[1_1_12rem]">
+                <h3 className="text-xs font-medium text-emerald-300">Already in your library</h3>
+                <p className="mt-1 break-words text-base font-semibold text-white">{ownedPick.game.name}</p>
+                <p className="mt-1 text-xs text-white/65">{ownedPick.reason}</p>
+              </div>
+              {onAddToQueue && (
+                <button disabled={addingOwned} onClick={async () => {
+                  setAddingOwned(true);
+                  setQueueError(false);
+                  try { await onAddToQueue(ownedPick.game.id); }
+                  catch { setQueueError(true); }
+                  finally { setAddingOwned(false); }
+                }} className="min-h-10 rounded-lg bg-emerald-500/15 px-3 text-xs font-medium text-emerald-200 disabled:opacity-50">
+                  {addingOwned ? 'Adding…' : 'Add to Up Next'}
+                </button>
+              )}
+              {queueError && <p role="alert" className="text-xs text-amber-300">Couldn’t update Up Next. Try again.</p>}
+            </section>
+          )}
 
           {/* Generate button */}
           <button
@@ -332,6 +349,35 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
               <p className="text-white/20 text-xs mt-1">Hit the button above to get personalized game suggestions</p>
             </div>
           ) : null}
+          <details className="rounded-xl border border-white/10 p-3">
+            <summary className="cursor-pointer text-sm font-medium text-purple-200">Ask the Assistant or adjust your taste profile</summary>
+            <div className="mt-3 space-y-4">
+              {/* Ask About a Game */}
+              <AskAboutGame onAnalyze={analyzeGame} analyzing={analyzing} />
+
+              {/* Taste Profile Panel (collapsible) */}
+              <TasteProfilePanel
+                profile={tasteProfile}
+                autoProfile={autoProfile}
+                overrides={profileOverrides}
+                onUpdateOverrides={updateProfileOverrides}
+                onReset={resetProfileOverrides}
+                userPrompt={userPrompt}
+                onUserPromptChange={setUserPrompt}
+              />
+
+              {/* Chat interface */}
+              <RecommendationChat
+                chatHistory={chatHistory}
+                chatGenerating={chatGenerating}
+                chatError={chatError}
+                onSend={sendChatMessage}
+                onClear={clearChat}
+                hasGames={games.length > 0}
+              />
+
+            </div>
+          </details>
         </div>
       )}
 
@@ -342,19 +388,25 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
           {interested.length > 0 && (
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {interested.map(rec => (
+                {interested.map(rec => {
+                  const watch = purchaseQueue.watchEntries.find(entry => samePurchase(entry, rec));
+                  const prior = watch?.priceHistory?.filter(item => item.price !== watch.currentPrice)
+                    .sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+                  const saved = rec.respondedAt?.slice(0, 10);
+                  const releasedSince = rec.releaseDate && saved && rec.releaseDate > saved && rec.releaseDate <= localPurchaseDate();
+                  return (
                   <div key={rec.id} className="bg-white/[0.03] border border-blue-500/10 rounded-xl overflow-hidden">
                     {/* Thumbnail */}
-                    <div className="relative h-28 bg-gradient-to-br from-blue-900/30 to-purple-900/30">
+                    <div className="relative flex min-h-28 items-end bg-gradient-to-br from-blue-900/30 to-purple-900/30">
                       {rec.thumbnail ? (
-                        <img src={rec.thumbnail} alt={rec.gameName} className="w-full h-full object-cover" />
+                        <img src={rec.thumbnail} alt={rec.gameName} className="absolute inset-0 w-full h-full object-cover" />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center">
                           <span className="text-3xl opacity-20">🎮</span>
                         </div>
                       )}
                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                      <div className="absolute bottom-0 left-0 right-0 p-3">
+                      <div className="relative w-full break-words p-3 pt-10">
                         <h3 className="text-white font-semibold text-sm">{rec.gameName}</h3>
                         <div className="flex items-center gap-2 mt-0.5 text-[10px] text-white/50">
                           {rec.genre && <span>{rec.genre}</span>}
@@ -363,7 +415,17 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
                       </div>
                     </div>
                     <div className="p-3 space-y-2">
-                      <p className="text-xs text-white/40 italic">&ldquo;{rec.aiReason}&rdquo;</p>
+                      <p className="text-xs leading-5 text-white/75">{rec.anticipationNote || rec.aiReason || rec.categoryContext || 'Saved from your recommendations'}</p>
+                      <div className="space-y-1 text-xs text-white/60">
+                        {saved && <p>Saved {formatReleaseDate(saved)}</p>}
+                        {rec.releaseDate && <p>{releasedSince ? 'Released since you saved it' : 'Release'} · {formatReleaseDate(rec.releaseDate)}</p>}
+                        {watch?.currentPrice != null ? (
+                          <p className="text-emerald-200">Tracked price {formatCurrency(watch.currentPrice)}
+                            {prior && ` · previously ${formatCurrency(prior.price)}`}
+                            {watch.targetPrice != null && ` · target ${formatCurrency(watch.targetPrice)}`}
+                          </p>
+                        ) : <p>{rec.estimatedPrice != null ? `Estimated price ${formatCurrency(rec.estimatedPrice)}` : 'No price tracked yet'}</p>}
+                      </div>
                       <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => handleAddToLibraryAsWishlist(rec.id, rec.gameName, rec.genre, rec.platform)}
@@ -372,6 +434,7 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
                           Add to Wishlist
                         </button>
                         <button
+                          aria-label={`Remove ${rec.gameName} from Saved`}
                           onClick={() => markDismissed(rec.id)}
                           className="py-1.5 px-2.5 rounded-lg bg-white/5 text-white/25 text-xs hover:bg-red-500/10 hover:text-red-400 transition-colors"
                         >
@@ -380,7 +443,7 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
                       </div>
                     </div>
                   </div>
-                ))}
+                ); })}
               </div>
             </div>
           )}
@@ -401,6 +464,7 @@ export function DiscoverTab({ games, userId, onAddGame, onAddToQueue, onUpdateGa
       {/* ── PS Plus Free Games Tab ─────────────────────────── */}
       {section === 'ps-plus' && (
         <SubscriptionDropPanel
+          purchaseQueue={purchaseQueue}
           games={games}
           userId={userId}
           onAddGame={onAddGame}

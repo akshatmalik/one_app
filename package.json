@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "test:gaming": "node --import tsx --test scripts/game-*.test.ts app/apps/game-analytics/tests/*.test.ts",
     "farm:playtest": "tsx scripts/farm-sim-harness.mts",
     "farm:economy": "tsx scripts/farm-sim-economy.ts"
   },

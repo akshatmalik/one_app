@@ -1,4 +1,6 @@
 import { Game, PurchaseQueueEntry } from './types';
+import { differenceInCalendarDays, format } from 'date-fns';
+import { parseReleaseDate } from './release-date';
 import { getTotalHours } from './calculations';
 
 /**
@@ -10,10 +12,11 @@ import { getTotalHours } from './calculations';
  */
 
 export const DEFAULT_EXPECTED_HOURS = 20;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function addDays(date: Date, days: number): Date {
-  return new Date(date.getTime() + days * DAY_MS);
+  const result = new Date(date);
+  result.setDate(result.getDate() + days);
+  return result;
 }
 
 function median(values: number[]): number {
@@ -77,7 +80,8 @@ export function buildPlaythroughTimeline(
     if (game.status === 'Completed' || game.status === 'Abandoned') continue;
     const remainingHours = getRemainingHours(game, allGames);
     const weeks = remainingHours / pace;
-    const segStart = new Date(cursor);
+    const earliest = parseReleaseDate(game.playNotBefore);
+    const segStart = earliest && earliest > cursor ? earliest : new Date(cursor);
     const segEnd = addDays(segStart, Math.ceil(weeks * 7));
     segments.push({
       game,
@@ -90,6 +94,22 @@ export function buildPlaythroughTimeline(
     cursor = segEnd;
   }
   return segments;
+}
+
+/** Unqueued titles show a standalone estimate without changing the queue. */
+export function gameForecast(game: Game, timeline: TimelineSegment[], weeklyHours: number, today: Date, games: Game[]) {
+  if (['Completed', 'Abandoned', 'Wishlist'].includes(game.status)) return null;
+  const index = timeline.findIndex(row => row.game.id === game.id);
+  const row = index >= 0 ? timeline[index] : buildPlaythroughTimeline([game], weeklyHours, today, games)[0];
+  const next = index >= 0 ? timeline[index + 1] : undefined;
+  return {
+    queued: index >= 0,
+    weeklyHours,
+    estimatedStart: format(row.startDate, 'yyyy-MM-dd'),
+    estimatedFinish: row.remainingHours > 0 ? format(row.endDate, 'yyyy-MM-dd') : null,
+    inferredLength: row.isEstimatedLength,
+    next: next ? { name: next.game.name, start: format(next.startDate, 'yyyy-MM-dd') } : null,
+  };
 }
 
 export type GapSeverity = 'short' | 'medium' | 'long' | 'open-ended';
@@ -145,7 +165,7 @@ export function detectGap(
   }
 
   const next = future[0];
-  const gapWeeks = (next.date.getTime() - queueEndDate.getTime()) / (7 * DAY_MS);
+  const gapWeeks = differenceInCalendarDays(next.date, queueEndDate) / 7;
   return {
     hasGap: gapWeeks > 0.5,
     queueEndDate,
@@ -233,7 +253,7 @@ export function buildPurchaseCalendar(
     return {
       id: e.id,
       name: e.gameName,
-      date: e.releaseDate ? new Date(e.releaseDate) : null,
+      date: parseReleaseDate(e.releaseDate),
       price,
       isDayOne: e.isDayOneBuy,
       thumbnail: e.thumbnail,
